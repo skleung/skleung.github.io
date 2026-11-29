@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>LocalChart</title>
+<style>
+/* VOICE clinical work tool, quick and exact
+   IDEA a chart under review: marker-highlighted note on the left, the coder's margin notes on the right
+   PICTURE the note itself, every identifier lit at once in its marker colour, then the MDM grid filled in below
+   COLOUR white paper, near-black ink, marker colours (name red, date blue, record violet, place teal, rare amber), green for "supported"
+   TYPE system sans for UI, system mono for the note
+   LAYOUT laptop: note 62% left, removal summary right, MDM band full width below; phone: stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#111214);--ink:light-dark(#141518,#ececec);--mute:light-dark(#5c6068,#a0a5ad);--line:light-dark(#e2e3e6,#2c2e33);--paper:light-dark(#fafaf8,#18191c);--ok:light-dark(#18794e,#4cc38a);--c-name:#e5484d;--c-date:#3e63dd;--c-id:#8e4ec6;--c-loc:#12a594;--c-rare:#d98a00}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,36px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{max-width:24ch;font-size:clamp(28px,3.6vw,40px);line-height:1.05;letter-spacing:-.02em;margin:0 0 8px}
+.lede{margin:0;color:var(--mute);max-width:66ch}
+.grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:22px;margin-top:20px;align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px}
+.bar.top{border-bottom:1px solid var(--line)}
+.bar.bot{border-top:1px solid var(--line)}
+.sp{flex:1}
+button{font:600 15px/1 system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--mute)}
+button:focus-visible{outline:3px solid var(--c-date);outline-offset:2px}
+button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:disabled{opacity:.45;cursor:default}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;padding:3px;background:var(--bg)}
+.seg button{border:0;min-height:38px;padding:0 12px;font-size:14px;background:none;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--paper);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+textarea,#view{display:block;width:100%;min-height:520px;margin:0;padding:16px 18px;border:0;background:transparent;color:var(--ink);font:15px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+textarea{font-size:16px;resize:vertical;outline:none}
+#view{display:none}
+.hit{--c:var(--c-name);border-radius:3px;padding:1px 0;background:color-mix(in srgb,var(--c) 22%,transparent);box-shadow:inset 0 -2px 0 var(--c);cursor:pointer;animation:hl .45s ease-out var(--d,0ms) both}
+.k-date{--c:var(--c-date)}.k-id{--c:var(--c-id)}.k-loc{--c:var(--c-loc)}.k-rare{--c:var(--c-rare)}
+@keyframes hl{from{background:transparent;box-shadow:inset 0 0 0 var(--c)}}
+.hit b{display:none;font-weight:600;font-size:.86em;padding:1px 5px;border-radius:4px;background:var(--c);color:#fff;white-space:nowrap}
+.hit.kept{background:none;box-shadow:none;outline:1.5px dashed var(--c);outline-offset:1px}
+.red .hit{background:none;box-shadow:none;animation:none}
+.red .hit s{display:none}
+.red .hit b{display:inline}
+.red .hit.kept s{display:inline;text-decoration:none}
+.red .hit.kept b{display:none}
+.hit s{text-decoration:none}
+.hint{font-size:14px;color:var(--mute);margin:0}
+.rail{display:grid;gap:16px}
+.pad{padding:16px}
+h2{font-size:18px;margin:0 0 10px;letter-spacing:-.01em}
+.total{display:flex;align-items:baseline;gap:10px;margin-bottom:12px}
+.total b{font-size:clamp(38px,5vw,48px);line-height:1;font-variant-numeric:tabular-nums}
+.total span{color:var(--mute);font-size:15px}
+.rows{display:grid;gap:8px}
+.row{display:grid;grid-template-columns:8.5em minmax(0,1fr) 2em;gap:10px;align-items:center;font-size:14px}
+.row i{display:block;height:8px;border-radius:4px;background:var(--c);min-width:2px}
+.row em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.review{display:grid;gap:8px}
+.rv{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:10px;border-radius:9px;border:1px solid color-mix(in srgb,var(--c-rare) 55%,var(--line))}
+.rv p{margin:0;font-size:14px;color:var(--mute)}
+.rv q{font-weight:600;color:var(--ink);quotes:none}
+.rv button{grid-row:span 2;min-height:40px;font-size:14px;padding:0 12px}
+.empty{font-size:14px;color:var(--mute);margin:0}
+.mdm{margin-top:22px}
+.mgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:22px;align-items:start}
+@media(max-width:860px){.mgrid{grid-template-columns:minmax(0,1fr)}}
+.lvl{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:16px}
+.lvl b{font-size:clamp(44px,6vw,60px);line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.lvl span{font-size:17px;font-weight:600}
+.lvl small{flex-basis:100%;color:var(--mute);font-size:14px}
+.el{padding:14px 0;border-top:1px solid var(--line)}
+.el h3{display:flex;justify-content:space-between;gap:10px;font-size:16px;margin:0 0 8px}
+.el h3 span{font-weight:600;color:var(--mute)}
+.meter{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-bottom:8px}
+.meter i{height:8px;border-radius:3px;background:var(--line)}
+.meter i.f{background:var(--ink)}
+.meter i.p{background:repeating-linear-gradient(135deg,var(--ok) 0 4px,transparent 4px 7px);box-shadow:inset 0 0 0 1px var(--ok)}
+.el ul{margin:0;padding-left:18px;font-size:14px;color:var(--mute)}
+.el li{margin:3px 0}
+.el li strong{color:var(--ink);font-weight:600}
+.sug{display:grid;gap:12px}
+.pot{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;padding:14px 16px;border-radius:10px;background:color-mix(in srgb,var(--ok) 12%,transparent);border:1px solid color-mix(in srgb,var(--ok) 45%,transparent)}
+.pot b{font-size:28px;line-height:1;color:var(--ok)}
+.pot span{font-size:15px}
+.sc{border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:14px}
+.sc h4{margin:0 0 4px;font-size:16px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
+.sc h4 small{font-weight:600;font-size:13px;color:var(--ok);white-space:nowrap}
+.sc p{margin:0 0 10px;font-size:14px;color:var(--mute)}
+.sc pre{margin:0 0 10px;padding:10px 12px;border-radius:8px;background:var(--paper);border:1px solid var(--line);font:13.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.sc button{min-height:38px;font-size:14px;padding:0 12px}
+.brand{margin:0 0 10px;font-weight:800;font-size:18px;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+.brand::before{content:"";width:18px;height:18px;border-radius:5px;background:var(--ok);box-shadow:inset 0 0 0 4px color-mix(in srgb,var(--ok) 40%,#fff)}
+.trust{list-style:none;margin:16px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:8px 18px}
+.trust li{position:relative;padding:10px 12px 10px 34px;border-radius:10px;background:color-mix(in srgb,var(--ok) 9%,transparent);font-size:14.5px;color:var(--mute)}
+.trust li::before{content:"";position:absolute;left:13px;top:15px;width:9px;height:5px;border-left:2px solid var(--ok);border-bottom:2px solid var(--ok);transform:rotate(-45deg)}
+.trust b{color:var(--ink)}
+.legal{margin-top:28px;padding-top:22px;border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:28px;font-size:15px}
+.legal.terms{display:block;max-width:86ch}
+.legal p,.legal li{color:var(--mute);margin:0 0 10px}
+.legal b{color:var(--ink)}
+.legal ol{margin:0;padding-left:20px}
+.legal code{font-size:13.5px}
+@media(max-width:760px){.legal{grid-template-columns:minmax(0,1fr)}}
+.fine{font-size:13px;color:var(--mute);margin:14px 0 0;max-width:86ch}
+@media(prefers-reduced-motion:reduce){.hit{animation:none}}
+@media(max-width:600px){textarea,#view{min-height:380px;padding:14px}.row{grid-template-columns:7.5em minmax(0,1fr) 2em}}
+</style>
+</head>
+<body>
+<main class="band"><div class="wrap">
+ <p class="brand">LocalChart</p>
+ <h1>Scrub a note and check its MDM without the note ever leaving your browser</h1>
+ <p class="lede">Paste a note. Identifiers are highlighted right away so you can check them before copying the redacted version. The MDM check estimates the chart level and points out documentation that may be missing.</p>
+ <ul class="trust">
+  <li><b>Runs on your device.</b> All scrubbing and analysis happen in this browser tab.</li>
+  <li><b>Nothing is sent or saved.</b> No server, no account, no cookies, no analytics.</li>
+  <li><b>Works offline.</b> Load the page, turn off Wi-Fi, and it keeps working.</li>
+ </ul>
+ <div class="grid">
+  <section class="card" aria-label="Note">
+   <div class="bar top">
+    <button class="pri" id="go">Scrub note</button>
+    <button id="mdmBtn">Analyze MDM</button>
+    <button id="edit" hidden>Edit</button>
+    <span class="sp"></span>
+    <button id="sample">Sample</button>
+    <button id="clear">Clear</button>
+   </div>
+   <textarea id="src" spellcheck="false" aria-label="Clinical note"></textarea>
+   <div id="view"></div>
+   <div class="bar bot" id="foot" hidden>
+    <div class="seg" role="group" aria-label="View"><button id="vH" aria-pressed="true">Highlighted original</button><button id="vR" aria-pressed="false">Redacted</button></div>
+    <span class="sp"></span>
+    <button class="pri" id="confirm">Confirm redactions</button>
+   </div>
+   <div class="bar" id="hintBar" hidden><p class="hint" id="hint">Tap any highlight to keep that text. Check the amber items on the right, then confirm.</p></div>
+  </section>
+  <aside class="rail">
+   <section class="card pad">
+    <h2>What gets removed</h2>
+    <div class="total"><b id="tot">0</b><span id="totL">items</span></div>
+    <div class="rows" id="rows"></div>
+   </section>
+   <section class="card pad">
+    <h2>Check these</h2>
+    <div class="review" id="review"><p class="empty">Rare details that can identify someone without a name show up here.</p></div>
+   </section>
+  </aside>
+ </div>
+ <section class="card pad mdm" id="mdm" aria-label="MDM analysis"><p class="empty">Press Analyze MDM to estimate the level.</p></section>
+ <p class="fine">Sample note is made up. Scrubbing uses written rules for all 18 Safe Harbor identifier types and can miss unusual phrasing, so read the highlights first. The MDM estimate follows the 2023 AMA rules for ED visits (99282 to 99285, two of three elements). It is a coding aid, not a coding decision. Only add documentation for work you actually did.</p>
+ <section class="legal" id="privacy">
+  <div>
+   <h2>How your data is handled</h2>
+   <p>LocalChart processes everything you paste on your own device, inside your web browser. The text you enter is never transmitted to, stored on or logged by any server operated by LocalChart or anyone else. This page has no accounts, database, cookies, analytics or third-party scripts.</p>
+   <p>The page's security policy (<code>connect-src 'none'</code>) tells your browser to block every outbound network connection from this page, so it cannot send what you paste, even by mistake. When you close or reload the tab, the text is gone.</p>
+   <p>Because LocalChart never receives, creates, maintains or transmits protected health information, it does not act as a HIPAA covered entity or business associate for your use of this page, and no business associate agreement is needed.</p>
+  </div>
+  <div>
+   <h2>Check it yourself</h2>
+   <ol>
+    <li>Load this page, then turn on airplane mode or disconnect from Wi-Fi. Scrubbing and MDM analysis keep working.</li>
+    <li>Open your browser's developer tools, choose the Network tab, then paste and scrub a note. No requests appear.</li>
+    <li>View the page source. All of the code is in this one file, with nothing loaded from elsewhere.</li>
+   </ol>
+  </div>
+ </section>
+ <section class="legal terms" id="terms">
+  <h2>Terms of use</h2>
+  <p><b>You review the result.</b> Automated de-identification can miss identifiers. Review every highlight before copying text out of this page. You remain responsible for confirming that any text you share is de-identified under HIPAA (45 CFR 164.514) and for following your employer's policies on clinical documentation and outside tools.</p>
+  <p><b>Not professional advice.</b> MDM estimates are educational and based on the published 2023 AMA CPT guidelines for emergency department E/M services. They are not coding, billing, legal or medical advice. Final code selection rests with the treating clinician and their coding professionals. Document only work you actually performed.</p>
+  <p><b>No warranty.</b> LocalChart is provided as is, without warranties of any kind. To the fullest extent permitted by law, LocalChart and its makers are not liable for any damages arising from its use.</p>
+  <p>CPT is a registered trademark of the American Medical Association. &copy; 2026 LocalChart.</p>
+ </section>
+</div></main>
+<script>
+{
+/* PHI detection engine: pure functions, no network, no dependencies */
+const STOP=new Set(`The This That These Those He She They It We I You His Her Their Its Our My Patient Pt Pts ED ER EMS ICU CT MRI EKG ECG CXR HPI ROS MDM PMH PSH FH SH Exam Plan Assessment Impression History Denies No Not Yes Left Right Bilateral Mild Moderate Severe AF Afib DOB MRN CSN Dr Mr Mrs Ms Miss Mx Doctor MD DO RN NP PA Room Rm Bed Bay Per And Or With Without At In On For To From By Of As After Before Daughter Son Wife Husband Mother Father Brother Sister Partner Emergency Department Neurosurgery Neurology Cardiology Medicine Surgery Hospital Medical Center Clinic Health Street Avenue Road January February March April May June July August September October November December Monday Tuesday Wednesday Thursday Friday Saturday Sunday Arrival Triage Home Labs Vitals Pain Fall Head Neck Chest Abdomen General Neuro Skin Psych Discussed Will Was Is Has Had Normal Negative Positive Unknown Retired Called Spoke Seen Signed Electronically Cosigned Attending Resident PCP Name Contact Note Provider Insurance Member Plan Group Policy Account Encounter CA Kaiser Stanford`.split(/\s+/));
+const FIRST=new Set(`James John Robert Michael William David Richard Joseph Thomas Charles Christopher Daniel Matthew Anthony Donald Steven Paul Andrew Joshua Kenneth Kevin Brian George Timothy Ronald Edward Jason Jeffrey Ryan Jacob Gary Nicholas Eric Jonathan Stephen Larry Justin Scott Brandon Benjamin Samuel Gregory Alexander Patrick Jack Dennis Jerry Tyler Aaron Jose Adam Nathan Henry Zachary Douglas Peter Kyle Noah Ethan Jeremy Walter Christian Keith Roger Terry Austin Sean Gerald Carl Harold Dylan Arthur Lawrence Jordan Jesse Bryan Bruce Gabriel Logan Alan Juan Albert Elijah Wayne Randy Vincent Mason Ralph Bobby Russell Bradley Philip Eugene Mary Patricia Jennifer Linda Elizabeth Barbara Susan Jessica Sarah Karen Lisa Nancy Betty Sandra Margaret Ashley Kimberly Emily Donna Michelle Carol Amanda Melissa Deborah Stephanie Dorothy Rebecca Sharon Laura Cynthia Amy Kathleen Angela Shirley Brenda Emma Anna Pamela Nicole Samantha Katherine Christine Helen Debra Rachel Carolyn Janet Maria Catherine Heather Diane Olivia Julie Joyce Victoria Ruth Virginia Lauren Kelly Christina Joan Evelyn Judith Andrea Hannah Megan Cheryl Jacqueline Martha Madison Teresa Gloria Sara Janice Kathryn Abigail Sophia Frances Alice Judy Isabella Julia Denise Danielle Marilyn Beverly Charlotte Natalie Theresa Diana Brittany Doris Kayla Alexis Priya Wei Mei Raj Ahmed Mohammed Fatima Aisha Carlos Luis Miguel Jorge Rosa Ana Carmen Sofia Lucia Elena Yuki Hiroshi Kenji Rahul Anjali Arjun Deepa Linh Minh Thanh Jae Hyun`.split(/\s+/));
+const MON={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+const MONRX='(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
+const STATES='AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC';
+const REL=['wife','husband','son','daughter','mother','mom','father','dad','brother','sister','partner','spouse','friend','caregiver','nephew','niece','aunt','uncle','grandson','granddaughter','grandmother','grandfather','boyfriend','girlfriend','roommate','neighbor','guardian'];
+const HIPAA=['Names','Geography','Dates','Phone','Fax','Email','SSN','Record no.','Health plan','Account','License','Vehicle','Device','URL','IP address','Biometric','Photo','Other unique'];
+const PASSES=[
+ {name:'Contact details and record numbers',cats:['id'],h:[4,5,6,7,8,9,10,11,12,13,14,15]},
+ {name:'Dates and ages over 89',cats:['date'],h:[3]},
+ {name:'Names of people',cats:['name'],h:[1]},
+ {name:'Places and facilities',cats:['loc'],h:[2]},
+ {name:'Final check: rare identifiers',cats:['rare'],h:[16,17,18]}
+];
+const escRe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+function detect(text){
+ const H=[];
+ const add=(s,e,cat,hid,tag,why,extra)=>{if(e>s)H.push(Object.assign({s,e,cat,hid,tag,why},extra||{}))};
+ const each=(rx,fn)=>{for(const m of text.matchAll(rx))fn(m)};
+ /* --- contact and identifiers --- */
+ each(/\b[\w.+-]+@[\w-]+\.[\w.-]*\w/g,m=>add(m.index,m.index+m[0].length,'id',6,'[EMAIL]','Email address'));
+ each(/\bhttps?:\/\/[^\s)]+|\bwww\.[^\s)]+/g,m=>add(m.index,m.index+m[0].length,'id',14,'[URL]','Web address'));
+ each(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g,m=>add(m.index,m.index+m[0].length,'id',15,'[IP]','IP address'));
+ each(/\b\d{3}-\d{2}-\d{4}\b/g,m=>add(m.index,m.index+m[0].length,'id',7,'[SSN]','Social Security number pattern'));
+ each(/(?:\+?1[\s.-]?)?(?:\(\d{3}\)\s?|\b\d{3}[\s.-])\d{3}[\s.-]\d{4}\b/g,m=>{const fax=/fax\W*$/i.test(text.slice(Math.max(0,m.index-12),m.index));add(m.index,m.index+m[0].length,'id',fax?5:4,fax?'[FAX]':'[PHONE]',fax?'Fax number':'Phone number')});
+ const IDK=[[/^(MRN|Medical record)/i,8,'[MRN]','Medical record number'],[/^(Member|Subscriber|Policy|Group|Insurance|Medicare|Medicaid|Claim)/i,9,'[PLAN ID]','Health plan ID'],[/^(Acct|Account|CSN|FIN|Encounter|Visit)/i,10,'[ACCOUNT #]','Account or encounter number'],[/^(License|DL)/i,11,'[LICENSE]','License number'],[/^(Plate|VIN)/i,12,'[VEHICLE ID]','Vehicle identifier'],[/^(Serial|S\/N|Device)/i,13,'[DEVICE ID]','Device serial number']];
+ each(/\b(MRN|Medical record(?: number)?|CSN|FIN|Acct|Account|Encounter|Visit|Member ID|Subscriber ID|Policy|Group|Insurance ID|Medicare|Medicaid|Claim|License|DL|Plate|VIN|Serial|S\/N|Device ID)\b\s*(?:#|No\.?|number|num)?\s*:?\s*#?\s*([A-Za-z0-9][A-Za-z0-9-]{3,})/dgi,m=>{if(!/\d/.test(m[2]))return;const k=IDK.find(r=>r[0].test(m[1]));if(k)add(m.indices[2][0],m.indices[2][1],'id',k[1],k[2],k[3]+' (after "'+m[1]+'")')});
+ each(/\b\d{7,}\b/g,m=>add(m.index,m.index+m[0].length,'id',18,'[ID]','Long number that could identify a record'));
+ /* --- dates --- */
+ const ds=[];
+ const yfix=y=>{y=+y;return y<100?(y<=40?2000+y:1900+y):y};
+ const pd=(s,e,y,mo,d,kind)=>{mo=+mo;d=+d;if(mo<1||mo>12||d<1||d>31)return;ds.push({s,e,y:y?yfix(y):null,mo,d,kind})};
+ each(/\b(\d{1,2})\/(\d{1,2})\/(\d{2,4})\b/g,m=>pd(m.index,m.index+m[0].length,m[3],m[1],m[2]));
+ each(/\b(\d{4})-(\d{2})-(\d{2})\b/g,m=>pd(m.index,m.index+m[0].length,m[1],m[2],m[3]));
+ each(/\bon (\d{1,2})\/(\d{1,2})\b(?!\/)/dg,m=>pd(m.indices[1][0],m.index+m[0].length,null,m[1],m[2]));
+ each(new RegExp('\\b'+MONRX+'\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?\\b','g'),m=>pd(m.index,m.index+m[0].length,m[3],MON[m[1].slice(0,3).toLowerCase()],m[2]));
+ each(new RegExp('\\b(\\d{1,2})\\s+'+MONRX+'\\.?,?\\s+(\\d{4})\\b','g'),m=>pd(m.index,m.index+m[0].length,m[3],MON[m[2].slice(0,3).toLowerCase()],m[1]));
+ each(new RegExp('\\b'+MONRX+'\\.?\\s+(\\d{4})\\b','g'),m=>{if(!ds.some(d=>m.index>=d.s&&m.index<d.e))add(m.index,m.index+m[0].length,'date',3,m[2],'Month removed, year kept (Safe Harbor allows the year)')});
+ ds.sort((a,b)=>a.s-b.s);
+ const isDob=d=>/(DOB|D\.O\.B\.?|date of birth|born)\W*$/i.test(text.slice(Math.max(0,d.s-16),d.s));
+ const anchor=ds.find(d=>!isDob(d)&&d.y);
+ for(const d of ds){
+  if(isDob(d)){add(d.s,d.e,'date',3,'[DOB]','Date of birth');continue}
+  if(!anchor){add(d.s,d.e,'date',3,'[DATE]','Date');continue}
+  const t=Date.UTC(d.y||anchor.y,d.mo-1,d.d),t0=Date.UTC(anchor.y,anchor.mo-1,anchor.d),o=Math.round((t-t0)/864e5);
+  add(d.s,d.e,'date',3,o===0?'[Day 0]':'[Day '+(o>0?'+':'\u2212')+Math.abs(o)+']','Date shifted relative to the visit, so intervals stay usable');
+ }
+ each(/\b(9\d|1[0-2]\d)(?=\s*-?\s*(?:y\/?o\b|yo\b|y\.o\.|years?[- ]old|yr[- ]old|M\b|F\b|male\b|female\b|woman\b|man\b))/g,m=>add(m.index,m.index+m[0].length,'date',3,'90+','Ages over 89 must be grouped as 90+'));
+ /* --- names --- */
+ const P=[];
+ const person=(start,str,role,rel)=>{
+  const toks=[];for(const t of str.matchAll(/[A-Za-z][A-Za-z'\u2019-]*/g)){let w=t[0].replace(/['\u2019]s$/,'');const c=w[0].toUpperCase()+w.slice(1).toLowerCase();if(STOP.has(w)||STOP.has(c)||w.length<2){if(toks.length)break;else continue}toks.push({w,s:start+t.index,e:start+t.index+w.length})}
+  if(!toks.length)return;
+  const keys=new Set();toks.forEach(t=>{keys.add(t.w.toLowerCase());t.w.split('-').forEach(p=>p.length>2&&keys.add(p.toLowerCase()))});
+  let p=P.find(x=>[...keys].some(k=>x.keys.has(k)));
+  if(!p){p={keys:new Set(),role,rel,first:toks[0].s};P.push(p)}
+  keys.forEach(k=>p.keys.add(k));if(role==='patient')p.role='patient';if(!p.rel&&rel)p.rel=rel;
+  add(toks[0].s,toks[toks.length-1].e,'name',1,null,role==='patient'?'Patient name':role==='clinician'?'Clinician name':rel?'Family member name ('+rel+')':'Person\u2019s name',{p});
+ };
+ const hdr='Patient name|Patient|Name|Pt|PCP|Attending|Resident|Provider|Electronically signed by|Signed by|Cosigned by|Referring physician|Referring|Consultant|Nurse|RN|Emergency contact|Contact|Guarantor';
+ each(new RegExp('\\b('+hdr+')\\s*:\\s*(?:(?:Dr|Mr|Mrs|Ms)\\.?\\s+)?([A-Z][A-Za-z\'\\-]+(?:,[ \\t]*[A-Z][A-Za-z\'\\-]+|(?:[ \\t]+[A-Z][A-Za-z\'\\-]+){0,2}))','dg'),m=>{const l=m[1];person(m.indices[2][0],m[2],/^(Patient|Name|Pt)/.test(l)?'patient':/contact|Guarantor/i.test(l)?'other':'clinician')});
+ each(/\b(?:Mr|Mrs|Ms|Miss|Mx|Dr)\.?[ \t]+([A-Z][a-zA-Z'\u2019-]+(?:[ \t]+[A-Z][a-zA-Z'\u2019-]+)?)/dg,m=>person(m.indices[1][0],m[1],/^Dr/.test(m[0])?'clinician':'other'));
+ each(/\b([A-Z][a-z]+(?:[ \t]+[A-Z]\.)?[ \t]+[A-Z][a-zA-Z'-]+),?[ \t]+(?:MD|DO|PA-C|NP|RN|FNP|DNP|PharmD|MBBS)\b/dg,m=>person(m.indices[1][0],m[1],'clinician'));
+ const relAlt=REL.map(w=>'['+w[0].toUpperCase()+w[0]+']'+w.slice(1)).join('|');
+ each(new RegExp('\\b('+relAlt+')(?:\'s)?\\s*,?[ \\t]+(?:named[ \\t]+)?([A-Z][a-z\'\\-]+(?:[ \\t]+[A-Z][a-z\'\\-]+)?)','dg'),m=>person(m.indices[2][0],m[2],'family',m[1].toLowerCase()));
+ each(/\b(?:discussed with|spoke with|seen by|[Pp]er|consulted|paged|called)[ \t]+([A-Z][a-z'\u2019-]+(?:[ \t]+[A-Z][a-z'\u2019-]+)?)/dg,m=>person(m.indices[1][0],m[1],'other'));
+ each(/\b([A-Z][a-z]+)[ \t]+([A-Z][a-z'-]{2,})\b/dg,m=>{if(FIRST.has(m[1])&&!STOP.has(m[2]))person(m.index,m[0],'other')});
+ /* propagate every confirmed name token across the note */
+ for(const p of P)for(const k of p.keys){if(k.length<3)continue;for(const m of text.matchAll(new RegExp('\\b'+escRe(k)+'\\b','gi'))){if(/[A-Z]/.test(text[m.index]))add(m.index,m.index+k.length,'name',1,null,'Repeat of a name found earlier',{p})}}
+ const cnt={};P.sort((a,b)=>a.first-b.first).forEach(p=>{const base=p.role==='patient'?'PATIENT':p.role==='clinician'?'CLINICIAN':p.rel?p.rel.toUpperCase():'PERSON';cnt[base]=(cnt[base]||0)+1;p.label=base;p.n=cnt[base]});
+ P.forEach(p=>{p.tag='['+p.label+(cnt[p.label]>1?' '+p.n:'')+']'});
+ H.forEach(h=>{if(h.p)h.tag=h.p.tag});
+ /* --- places --- */
+ each(/\b\d{1,6}[ \t]+(?:[A-Z][a-z]+[ \t]){1,3}(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Way|Court|Ct|Place|Pl|Terrace|Circle|Highway|Hwy)\b\.?(?:,?[ \t]*(?:Apt|Unit|#)[ \t]*\w+)?/g,m=>add(m.index,m.index+m[0].length,'loc',2,'[ADDRESS]','Street address'));
+ each(new RegExp('\\b([A-Z][a-z]+(?:[ \\t][A-Z][a-z]+){0,2}),[ \\t]*(?:'+STATES+')[ \\t]+(\\d{5}(?:-\\d{4})?)\\b','dg'),m=>{add(m.indices[1][0],m.indices[1][1],'loc',2,'[CITY]','City (state can stay under Safe Harbor)');add(m.indices[2][0],m.indices[2][1],'loc',2,'[ZIP]','ZIP code')});
+ each(/\b(?:lives in|living in|resident of|visiting from|moved from|transferred from|brought from|travel(?:ed|led)? to)[ \t]+((?:[A-Z][a-z]+[ \t]?){1,3})/dg,m=>{const w=m[1].trim().split(/\s+/);if(STOP.has(w[0]))return;add(m.indices[1][0],m.indices[1][0]+m[1].trimEnd().length,'loc',2,'[PLACE]','Town or place the patient is tied to')});
+ each(/\b(?:[A-Z][a-zA-Z'.]+[ \t]){1,4}(?:Hospital|Medical Center|Medical Group|Clinic|Health Center|Urgent Care|Nursing Home|Nursing Facility|Skilled Nursing|Rehab(?:ilitation)? Center|Assisted Living|Memorial|Pharmacy|Elementary|High School|Middle School|University|College|Church|Correctional Facility|Jail|Prison|Shelter)\b/g,m=>add(m.index,m.index+m[0].length,'loc',2,'[FACILITY]','Named facility'));
+ /* --- final check: rare and quasi-identifiers --- */
+ const R=[
+  [/\b(?:CEO|CFO|COO|founder|co-founder|senator|congress(?:man|woman)|mayor|governor|(?:federal |district |superior court )?judge|professional (?:athlete|football player|basketball player|baseball player|soccer player|hockey player)|NFL|NBA|MLB|NHL|Olympi(?:an|c athlete)|actor|actress|celebrity|famous|news anchor|influencer|pastor|rabbi|imam|bishop|city council(?:man|woman|member)?)\b/gi,18,'[PUBLIC ROLE]','Public or rare occupation can single someone out'],
+  [/\b(?:in the news|news coverage|featured in (?:the )?(?:news|media|press)|media attention|went viral|reporters?|mass shooting|plane crash|bus crash|building collapse|high-profile)\b/gi,18,'[NEWSWORTHY EVENT]','Publicized event can be searched'],
+  [/\b(?:twins?|triplets?|quadruplets?|quintuplets?|conjoined)\b/gi,18,'[MULTIPLE BIRTH]','Multiple births are rare enough to identify'],
+  [/\b(?:progeria|Hutchinson-Gilford|Fabry(?: disease)?|Gaucher(?: disease)?|Pompe(?: disease)?|Niemann-Pick|Creutzfeldt-Jakob(?: disease)?|kuru|Ebola|Marburg|smallpox|anthrax|plague|leprosy|Hansen'?s disease|fibrodysplasia ossificans progressiva|Batten disease|Krabbe disease|Tay-Sachs|Erdheim-Chester|harlequin ichthyosis|epidermolysis bullosa)\b/gi,18,'[RARE CONDITION]','Very rare diagnosis narrows to few people; keep it if the MDM needs it'],
+  [/\b(?:tattoos?|tattooed|birthmark|port-wine stain)\b(?:[ \t]+(?:of|reading|saying|that says)[ \t]+(?:an?[ \t]+)?[\w'"\u201c\u201d-]+)?/gi,16,'[DISTINGUISHING MARK]','Unique physical mark'],
+  [/\b(?:photo(?:graph)?s? (?:attached|taken|uploaded)|fingerprints?|retinal scan|voice recording)\b/gi,17,'[IMAGE/BIOMETRIC]','Photo or biometric reference'],
+  [/\b(?:goes by|known as|nicknamed|aka)[ \t]+["\u201c']?[A-Z][\w'-]+["\u201d']?/g,18,'[NICKNAME]','Nickname'],
+  [/(?:^|(?<=\s))@[A-Za-z0-9_]{3,}/g,18,'[HANDLE]','Social media handle'],
+  [/\b(?:Room|Rm|Bed|Bay)[ \t]*#?[ \t]*\d+[A-Z]?\b/g,18,'[ROOM]','Room or bed number'],
+  [/\b(?:in (?:police )?custody|inmate|incarcerated|on parole|under arrest)\b/gi,18,'[LEGAL STATUS]','Custody status narrows the population'],
+  [/\b(?:works|working|employed)[ \t]+(?:at|for)[ \t]+((?:[A-Z][\w&'.-]*[ \t]?){1,4})/g,18,'[EMPLOYER]','Named employer']
+ ];
+ for(const [rx,hid,tag,why] of R)each(rx,m=>{let s=m.index,str=m[0];if(tag==='[EMPLOYER]'){const i=str.search(/[A-Z]/);s+=i;str=str.slice(i).trimEnd()}else if(tag==='[NICKNAME]'){const i=str.search(/["\u201c'][A-Z]|[A-Z]/);s+=i;str=str.slice(i)}add(s,s+str.length,'rare',hid,tag,why,{rare:true})});
+ /* resolve overlaps: earliest, then longest wins */
+ H.sort((a,b)=>a.s-b.s||(b.e-b.s)-(a.e-a.s));
+ const out=[];let end=-1;for(const h of H){if(h.s>=end){out.push(h);end=h.e}}
+ out.forEach(h=>{h.orig=text.slice(h.s,h.e);delete h.p});
+ return out;
+}
+function applyHits(text,hits){let o='',i=0;for(const h of hits){o+=text.slice(i,h.s)+(h.kept?h.orig:h.tag);i=h.e}return o+text.slice(i)}
+function leakScan(out){
+ const w=[];const t=out.replace(/\[[^\]]*\]/g,' ');
+ for(const m of t.matchAll(/\b\d{6,}\b/g))w.push('Long number "'+m[0]+'"');
+ for(const m of t.matchAll(/\b[A-Z][a-z]+\b/g))if(FIRST.has(m[0]))w.push('Possible first name "'+m[0]+'"');
+ for(const m of t.matchAll(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g))w.push('Date "'+m[0]+'"');
+ return [...new Set(w)];
+}
+
+
+/* MDM estimator: 2023 AMA/CPT ED E/M rules (99282-99285), rule-based, local only */
+const LV={p:['','Minimal','Low','Moderate','High'],d:['','Minimal','Limited','Moderate','Extensive'],r:['','Minimal','Low','Moderate','High']};
+const MDMNAME=['','Straightforward','Low','Moderate','High'];
+const CODE=['','99282','99283','99284','99285'];
+const TESTS=[
+ [/\bCBC\b|complete blood count/i,'CBC','lab'],[/\bBMP\b|basic metabolic|chem ?7/i,'BMP','lab'],[/\bCMP\b|comprehensive metabolic/i,'CMP','lab'],
+ [/\bPT\/INR\b|\bINR\b|\bcoags?\b/i,'PT/INR','lab'],[/\bPTT\b/,'PTT','lab'],[/\btroponins?\b|\btrop\b/i,'Troponin','lab'],[/\blipase\b/i,'Lipase','lab'],
+ [/\bUA\b|urinalysis/i,'Urinalysis','lab'],[/\blactate\b|lactic acid/i,'Lactate','lab'],[/\bBNP\b/,'BNP','lab'],[/d-?dimer/i,'D-dimer','lab'],
+ [/blood cultures?/i,'Blood cultures','lab'],[/\b[VA]BG\b|blood gas/i,'Blood gas','lab'],[/type and screen|\bT&S\b/i,'Type and screen','lab'],
+ [/\bhCG\b|pregnancy test/i,'hCG','lab'],[/\bLFTs?\b|hepatic panel/i,'LFTs','lab'],[/\bTSH\b/,'TSH','lab'],[/\bCK\b|creatine kinase/i,'CK','lab'],
+ [/\bethanol\b|\bEtOH level/i,'Ethanol','lab'],[/\bUDS\b|urine drug|tox screen/i,'Urine drug screen','lab'],[/\bmagnesium\b|\bMg level/i,'Magnesium','lab'],
+ [/\bE[KC]Gs?\b/,'EKG','ekg'],[/\bCT (?:of the )?head\b|\bhead CT\b|\bCTH\b/i,'CT head','img'],[/\bCT\b[^.\n]{0,25}\bC-?spine\b|\bCT cervical/i,'CT C-spine','img'],
+ [/\bCTA? (?:of the )?chest\b|\bCT PE\b/i,'CT chest','img'],[/\bCT (?:of the )?(?:abd(?:omen)?|A\/P)\b|\bCTAP\b/i,'CT abdomen/pelvis','img'],[/\bCTA (?:head|neck)/i,'CTA head/neck','img'],
+ [/\bCXR\b|chest x-?ray/i,'Chest X-ray','img'],[/\b(?:x-?ray|XR)s? (?:of )?(?:the )?(?:left |right )?(\w+)/i,'X-ray','img'],[/\bultrasound\b|\bPOCUS\b|\bFAST exam\b/i,'Ultrasound','img'],[/\bMRI\b/,'MRI','img']
+];
+const HIGH_WORDS=/\b(intracranial hemorrhage|intracranial bleed|subdural|epidural hematoma|subarachnoid|stroke|myocardial infarction|acute coronary syndrome|pulmonary embol\w*|aortic dissection|sepsis|septic shock|diabetic ketoacidosis|GI bleed|respiratory failure|anaphylaxis|ectopic pregnancy|testicular torsion|ovarian torsion|cauda equina|overdose|status epilepticus|perforat\w*|bowel obstruction|meningitis|tamponade|tension pneumothorax|cardiac arrest|hyperkalemia|cervical (?:spine )?fracture|spinal cord injury)\b/gi;
+const HIGH_ABBR=/\b(ICH|SDH|SAH|CVA|STEMI|NSTEMI|ACS|PE|DKA|SBO|AAA)\b/g;
+const MOD_WORDS=/\b(exacerbation|flare|worsening|uncontrolled|pneumonia|pyelonephritis|fracture|syncope|chest pain|abdominal pain|headache|fever|dehydration|head strike|head injury|fall on anticoagulation|cholecystitis|appendicitis|kidney stone|nephrolithiasis|cellulitis)\b/gi;
+const LOW_WORDS=/\b(sprain|strain|contusion|URI|viral syndrome|UTI|cystitis|simple laceration|laceration|otitis|pharyngitis|conjunctivitis|rash|stable chronic)\b/gi;
+const RISK_HIGH=/\b(admit\w*|admission|hospitali[sz]\w*|observation|obs status|ICU|transfer(?:red)? to|DNR|DNI|goals of care|comfort care|emergency surgery|to the OR|heparin drip|insulin drip|(?:IV|IM) (?:morphine|hydromorphone|fentanyl|lorazepam|midazolam|ketamine)|fentanyl|dilaudid)\b/gi;
+const RISK_MOD=/\b(?:continue[ds]?|hold(?:ing)?|held|start(?:ed|ing)?|stop(?:ped)?|discontinu\w*|increase[ds]?|decrease[ds]?|adjust\w*|prescri\w*|Rx|refill(?:ed)?)\b[^.\n]{0,25}\b(?:apixaban|rivaroxaban|warfarin|heparin|enoxaparin|insulin|metformin|prednisone|antibiotics?|amoxicillin|cephalexin|ceftriaxone|azithromycin|doxycycline|ondansetron|oxycodone|hydrocodone|\w+(?:pril|sartan|olol|statin|azole|mycin|cillin|floxacin|pam|lam|semide))\b|\b(?:homeless|unhoused|uninsured|(?:cannot|can't|unable to) afford|no transportation|food insecur\w*)\b/gi;
+const RISK_LOW=/\b(acetaminophen|tylenol|ibuprofen|motrin|naproxen|over the counter|OTC|splint)\b/gi;
+function snip(t,i,len){let a=Math.max(0,i-28),b=Math.min(t.length,i+len+34);let s=t.slice(a,b).replace(/\s+/g,' ').trim();return (a>0?'…':'')+s+(b<t.length?'…':'')}
+function firstHits(t,rx,max){const out=[],seen=new Set();for(const m of t.matchAll(rx)){const k=m[0].toLowerCase();if(seen.has(k))continue;seen.add(k);out.push({term:m[0],ev:snip(t,m.index,m[0].length)});if(out.length>=max)break}return out}
+function dataLevel(n1,c2,c3,tests,ext,hist){const cats=(n1>=3)+(c2?1:0)+(c3?1:0);if(cats>=2)return 4;if(cats>=1)return 3;if(tests+ext>=2||hist)return 2;return 1}
+const mid=(a,b,c)=>[a,b,c].sort((x,y)=>y-x)[1];
+function analyzeMDM(t){
+ /* problems */
+ const hp=[...firstHits(t,HIGH_WORDS,4),...firstHits(t,HIGH_ABBR,3)];
+ const mp=firstHits(t,MOD_WORDS,4),lp=firstHits(t,LOW_WORDS,3);
+ const P={lvl:hp.length?4:mp.length?3:lp.length?2:1,ev:(hp.length?hp:mp.length?mp:lp).slice(0,4),why:hp.length?'Condition that poses a threat to life or bodily function was evaluated':mp.length?'Undiagnosed new problem, systemic illness, complicated injury or exacerbation':lp.length?'Acute uncomplicated or stable problem':'No problem keywords found'};
+ /* data */
+ const tests=[];for(const [rx,label,kind] of TESTS){const m=t.match(rx);if(m&&!tests.some(x=>x.label===label))tests.push({label,kind,ev:snip(t,m.index,m[0].length)})}
+ const ext=firstHits(t,/\b(?:per|reviewed|review of)\b[^\n]{0,40}?\b(?:note|records?|discharge summary|Care Everywhere|outside records|EMS run sheet|transfer paperwork|MAR)\b/gi,3);
+ const histM=t.match(/\bindependent historian\b|\b(?:per|according to|history (?:obtained |provided )?(?:from|by)|collateral from)\b[^.\n]{0,24}\b(?:daughter|son|wife|husband|mother|father|family|caregiver|staff|EMS|paramedics|facility|nurse)\b|\b(?:daughter|son|wife|husband|mother|father|family|caregiver|staff|EMS)\b[^.\n]{0,45}\b(?:reports?|states?|says|notes?|describes?)\b/i);
+ const histExplicit=/independent historian|history (?:obtained|provided) (?:in part )?(?:from|by)/i.test(t);
+ const interp=[];
+ const ekgI=t.match(/\bE[KC]G\b[^.\n]{0,50}\b(?:sinus|NSR|atrial fibrillation|afib|rate (?:of )?\d+|ST[- ](?:elevation|depression|changes)|QTc|axis|bundle branch|no acute ischemi\w*|interpreted)/i);if(ekgI)interp.push({label:'EKG',ev:snip(t,ekgI.index,ekgI[0].length)});
+ const imgI=t.match(/\b(?:my (?:independent )?(?:interpretation|read)|independently (?:interpreted|reviewed)|I (?:personally )?(?:reviewed|interpreted|viewed) the (?:images|films?|study|CT|x-?ray|ultrasound))\b/i);if(imgI)interp.push({label:'Imaging',ev:snip(t,imgI.index,imgI[0].length)});
+ const disc=firstHits(t,/\b(?:discussed (?:the case )?with|spoke (?:with|to)|consulted|paged|curbsided|d\/w)\b[^.\n]{0,40}\b(?:Dr\.?|MD\b|DO\b|neurosurg\w*|cardiolog\w*|surg\w*|hospitalist|PCP|ortho\w*|neurolog\w*|nephrolog\w*|urolog\w*|OB|poison control|radiolog\w*|consult\w*|pharmacist|intensivist)/gi,3);
+ const n1=tests.length+ext.length+(histM?1:0);
+ const D={lvl:dataLevel(n1,interp.length,disc.length,tests.length,ext.length,!!histM),tests,ext,hist:histM?snip(t,histM.index,histM[0].length):null,interp,disc,n1};
+ /* risk */
+ const rh=firstHits(t,RISK_HIGH,3),rm=firstHits(t,RISK_MOD,3),rl=firstHits(t,RISK_LOW,2);
+ const R={lvl:rh.length?4:rm.length?3:rl.length?2:1,ev:(rh.length?rh:rm.length?rm:rl).slice(0,3),why:rh.length?'Decision about hospitalization, escalation, emergency surgery or parenteral controlled substances':rm.length?'Prescription drug management or social determinants limiting care':rl.length?'OTC medicines or minor treatment':'No management risk found'};
+ const discharged=/\bdischarg\w*|\bsent home\b|\bhome with\b|back to (?:facility|SNF|nursing)/i.test(t);
+ const level=mid(P.lvl,D.lvl,R.lvl);
+ /* suggestions, only for work that may already have happened */
+ const S=[];let p2=P.lvl,d2=D.lvl,r2=R.lvl;
+ const readable=tests.filter(x=>(x.kind==='img'||x.kind==='ekg')&&!interp.some(i=>i.label===(x.kind==='ekg'?'EKG':'Imaging')));
+ if(readable.length&&D.lvl<4){
+  const nd=dataLevel(n1,1,disc.length,tests.length,ext.length,!!histM);
+  const lines=readable.slice(0,2).map(x=>x.kind==='ekg'?'EKG independently interpreted by me: ___ rhythm, rate ___, intervals ___, no acute ST elevation or depression.':'I independently reviewed the '+x.label+' images: ___ (e.g., no acute hemorrhage, fracture or malalignment). Final radiology read concordant.');
+  S.push({title:'Add your own read of the '+readable.slice(0,2).map(x=>x.label).join(' and '),elem:'Data',from:LV.d[D.lvl],to:LV.d[nd],why:'Your interpretation often sits in the workup tab or results comments and never reaches the note. Category 2 credit needs it written out, separate from the radiology report.',text:lines.join('\n')});
+  d2=nd;
+ }
+ if(R.lvl<4&&discharged){S.push({title:'Document the admission decision you weighed',elem:'Risk',from:LV.r[R.lvl],to:LV.r[4],why:'A decision regarding hospitalization counts as high risk even when the patient goes home, if you actually considered it.',text:'Considered observation admission given ___ (e.g., age, anticoagulation, fall risk). Decided on discharge because ___ (e.g., normal imaging, at baseline, safe disposition with supervision), with return precautions reviewed.'});r2=4}
+ if(!disc.length&&d2<4){const nd=dataLevel(n1,d2>D.lvl?1:interp.length,1,tests.length,ext.length,!!histM);S.push({title:'Note any discussion with another clinician',elem:'Data',from:LV.d[d2],to:LV.d[nd],why:'Talking through management with a PCP, consultant or facility clinician is its own data category.',text:'Discussed management with ___ (PCP / facility clinician / consultant), who ___.'});d2=nd}
+ if(histM&&!histExplicit)S.push({title:'Name the independent historian and why',elem:'Data',from:'',to:'',why:'Already counted here, but auditors look for the reason the history came from someone else.',text:'History obtained in part from ___ (independent historian) because the patient ___ (e.g., has dementia, cannot give a reliable history).'});
+ if(!histM&&/dementia|altered|confus\w*|nonverbal|intoxicat\w*|AMS\b|infant|toddler/i.test(t))S.push({title:'Credit the independent historian',elem:'Data',from:'',to:'',why:'The patient likely could not give the full history, and that assessment counts in Category 1.',text:'History obtained from ___ (independent historian) because the patient ___.'});
+ if(!ext.length)S.push({title:'Mention outside records you reviewed',elem:'Data',from:'',to:'',why:'Each unique outside source (EMS run sheet, facility paperwork, Care Everywhere notes) counts in Category 1.',text:'Reviewed ___ (EMS run sheet / facility transfer paperwork / outside notes): ___.'});
+ if(P.lvl<4)S.push({title:'Name the dangerous diagnoses you considered',elem:'Problems',from:LV.p[P.lvl],to:LV.p[4],why:'Workups for possible life threats can support high complexity when the note says what you were ruling out.',text:'Differential considered included ___, ___, which were evaluated with ___.'}),p2=4;
+ if(R.lvl===4&&/\bICU\b|critical|shock|intubat\w*|pressors?|resuscitat\w*/i.test(t))S.push({title:'Record critical care time if it applies',elem:'Separate code',from:'',to:'99291',why:'Time spent on critical care (30 minutes or more, excluding separately billed procedures) is coded on top of or instead of the E/M level.',text:'Critical care time: ___ minutes, excluding separately billable procedures, spent on ___.'});
+ const pot=mid(p2,d2,r2);
+ return {P,D,R,level,code:CODE[level],name:MDMNAME[level],S,pot,potCode:CODE[pot],potName:MDMNAME[pot]};
+}
+
+
+const SAMPLE="ED PROVIDER NOTE\nPatient: GARCIA-LOPEZ, Maria    DOB: 03/14/1934    MRN: 48291037\nCSN: 7781200394    Arrival: 11/22/2026 02:14    Room 14B\nPCP: Dr. Alan Whitfield, Lucile Valley Medical Group\n\nHPI: 92 yo F brought in by her son, Daniel, from Sunrise Gardens Assisted Living at 1847 Alameda Street, Palo Alto, CA 94301 after a mechanical fall around 01:30. Struck head on nightstand, no LOC per staff. She is a retired federal judge and was featured in the news last month. History of Fabry disease and paroxysmal AF on apixaban. Daughter Rosa (cell 650-555-0142) reports she is at her baseline mild dementia. Patient goes by \"Mimi\". She has a tattoo of a hummingbird on her left forearm.\n\nPer Dr. Whitfield's 10/30/2026 note, apixaban was started 9/15/2026; last dose last night per daughter.\n\nExam: GCS 15, 3 cm occipital hematoma, no midline C-spine tenderness. Moves all extremities. Ms. Garcia-Lopez is oriented x2, baseline per Rosa.\n\nED course: CBC, BMP, PT/INR, EKG, CT head and CT C-spine ordered. Labs unremarkable. CT head and C-spine without acute findings per radiology. Ambulated with walker at baseline.\n\nMDM: 92F on apixaban with fall and head strike. Considered intracranial hemorrhage, cervical spine fracture and syncope. Workup reassuring. Return precautions reviewed with daughter. Continue apixaban. Discharge back to facility.\n\nInsurance Member ID: XKH448812933. Daughter's email: rosa.lopez@examplemail.com\nElectronically signed by: Jordan Ellis, MD    11/22/2026 04:52\n";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const CATS=[['name','Names','var(--c-name)'],['date','Dates and ages','var(--c-date)'],['id','Numbers, contact','var(--c-id)'],['loc','Places','var(--c-loc)'],['rare','Rare details','var(--c-rare)']];
+const src=$('src'),view=$('view');
+let text='',hits=[],confirmed=false,mode='h';
+const render=()=>{let o='',i=0;const L=Math.max(1,text.length);hits.forEach((h,j)=>{o+=esc(text.slice(i,h.s))+`<span class="hit k-${h.cat}${h.kept?' kept':''}" data-i="${j}" style="--d:${Math.round(h.s/L*380)}ms" title="${esc(h.tag+' · '+h.why)}"><s>${esc(h.orig)}</s><b>${esc(h.tag)}</b></span>`;i=h.e});view.innerHTML=o+esc(text.slice(i))};
+const summary=()=>{const act=hits.filter(h=>!h.kept);$('tot').textContent=act.length;$('totL').textContent=act.length===1?'item':'items'+(hits.length-act.length?' ('+(hits.length-act.length)+' kept)':'');const max=Math.max(1,...CATS.map(c=>act.filter(h=>h.cat===c[0]).length));$('rows').innerHTML=CATS.map(([k,n,c])=>{const v=act.filter(h=>h.cat===k).length;return `<div class="row" style="--c:${c}"><span>${n}</span><i style="width:${v?v/max*100:0}%"></i><em>${v}</em></div>`}).join('')};
+const drawReview=()=>{const r=hits.map((h,i)=>[h,i]).filter(([h])=>h.rare);$('review').innerHTML=r.length?r.map(([h,i])=>`<div class="rv"><p><q>${esc(h.orig)}</q></p><button data-i="${i}">${h.kept?'Redact':'Keep'}</button><p>${esc(h.why)}</p></div>`).join(''):'<p class="empty">No rare identifiers in this note.</p>'};
+const setMode=m=>{mode=m;view.classList.toggle('red',m==='r');$('vH').setAttribute('aria-pressed',m==='h');$('vR').setAttribute('aria-pressed',m==='r')};
+const setConfirm=c=>{confirmed=c;$('confirm').textContent=c?'Copy redacted note':'Confirm redactions';$('hint').textContent=c?'Redactions confirmed. Copy puts the redacted text on your clipboard.':'Tap any highlight to keep that text. Check the amber items on the right, then confirm.'};
+const toggle=i=>{const h=hits[i];if(!h)return;h.kept=!h.kept;const el=view.querySelector(`[data-i="${i}"]`);if(el){el.classList.toggle('kept',h.kept);el.style.animation='none'}drawReview();summary();if(confirmed)setConfirm(false)};
+function scrub(){text=src.value;if(!text.trim())return;hits=detect(text);render();src.style.display='none';view.style.display='block';$('foot').hidden=false;$('hintBar').hidden=false;$('edit').hidden=false;setMode('h');setConfirm(false);summary();drawReview()}
+function toEdit(){src.style.display='block';view.style.display='none';$('foot').hidden=true;$('hintBar').hidden=true;$('edit').hidden=true}
+const meter=(l,p)=>'<div class="meter">'+[1,2,3,4].map(i=>`<i class="${i<=l?'f':i<=p?'p':''}"></i>`).join('')+'</div>';
+function mdm(){
+ const t=view.style.display==='block'?text:src.value;if(!t.trim())return;
+ const a=analyzeMDM(t),D=a.D;
+ const pmap={Problems:'p',Data:'d',Risk:'r'};let pp=a.P.lvl,pd=a.D.lvl,pr=a.R.lvl;
+ a.S.forEach(s=>{const k=pmap[s.elem];if(!k||!s.to)return;const v=LV[k].indexOf(s.to);if(k==='p')pp=Math.max(pp,v);if(k==='d')pd=Math.max(pd,v);if(k==='r')pr=Math.max(pr,v)});
+ const li=(b,x)=>`<li><strong>${esc(b)}</strong> ${esc(x)}</li>`;
+ const dItems=[li('Category 1 ('+D.n1+(D.n1>=3?', met':', needs 3')+'):',[D.tests.length+' unique tests ('+D.tests.map(x=>x.label).join(', ')+')',D.ext.length?D.ext.length+' outside note':'',D.hist?'independent historian':''].filter(Boolean).join(', ')||'none found'),li('Category 2:',D.interp.length?'independent read of '+D.interp.map(x=>x.label).join(', '):'no independent interpretation documented'),li('Category 3:',D.disc.length?'discussion: '+D.disc.map(x=>x.term).join('; '):'no discussion with another clinician documented')].join('');
+ const ev=e=>e.length?e.map(x=>li(x.term+':',x.ev)).join(''):'<li>Nothing found</li>';
+ const el=(n,lv,names,p,why,items)=>`<div class="el"><h3>${n}<span>${names[lv]}</span></h3>${meter(lv,p)}<ul><li>${esc(why)}</li>${items}</ul></div>`;
+ const up=a.pot>a.level;
+ $('mdm').innerHTML=`<div class="mgrid"><div><h2>MDM as written</h2><div class="lvl"><b>${a.code}</b><span>${a.name} MDM</span><small>Level is set by the middle of the three elements below.</small></div>${el('Problems',a.P.lvl,LV.p,pp,a.P.why,ev(a.P.ev))}${el('Data',D.lvl,LV.d,pd,'Moderate needs 1 category, extensive needs 2.',dItems)}${el('Risk',a.R.lvl,LV.r,pr,a.R.why,ev(a.R.ev))}</div><div class="sug"><h2>Documentation to check</h2>${up?`<div class="pot"><b>${a.potCode}</b><span>is supportable if the first ${a.S.filter(s=>s.from&&s.to).length>1?'two additions are':'addition is'} true and added to the note</span></div>`:`<p class="empty">No changes would move the level. The items below still make the note easier to defend.</p>`}${a.S.map((s,i)=>`<div class="sc"><h4>${esc(s.title)}${s.to?`<small>${esc(s.elem)}${s.from?': '+esc(s.from)+' to ':' '}${esc(s.to)}</small>`:''}</h4><p>${esc(s.why)}</p><pre id="s${i}">${esc(s.text)}</pre><button data-c="s${i}">Copy text</button></div>`).join('')||'<p class="empty">Nothing missing found.</p>'}</div></div>`;
+}
+const copy=async(t,btn,label)=>{try{await navigator.clipboard.writeText(t);btn.textContent='Copied'}catch(e){btn.textContent='Copy blocked here'}setTimeout(()=>btn.textContent=label,1600)};
+view.addEventListener('click',e=>{const t=e.target.closest('.hit');if(t)toggle(+t.dataset.i)});
+$('review').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(b)toggle(+b.dataset.i)});
+$('mdm').addEventListener('click',e=>{const b=e.target.closest('button[data-c]');if(b)copy($(b.dataset.c).textContent,b,'Copy text')});
+$('go').onclick=scrub;$('mdmBtn').onclick=mdm;$('edit').onclick=toEdit;
+$('vH').onclick=()=>setMode('h');$('vR').onclick=()=>setMode('r');
+$('confirm').onclick=()=>{if(!confirmed){setConfirm(true);setMode('r');return}copy(applyHits(text,hits),$('confirm'),'Copy redacted note')};
+$('sample').onclick=()=>{src.value=SAMPLE;scrub();mdm()};
+$('clear').onclick=()=>{toEdit();src.value='';hits=[];summary();drawReview();$('mdm').innerHTML='<p class="empty">Press Analyze MDM to estimate the level.</p>';src.focus()};
+src.value=SAMPLE;scrub();mdm();
+}
+</script>
+</body>
+</html>
