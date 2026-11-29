@@ -6,76 +6,87 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <title>LocalChart</title>
 <style>
-/* VOICE clinical work tool, quick and exact
-   IDEA a chart under review: marker-highlighted note on the left, the coder's margin notes on the right
-   PICTURE the note itself, every identifier lit at once in its marker colour, then the MDM grid filled in below
-   COLOUR white paper, near-black ink, one graphite marker for every identifier, dashed underline for rare details, green only for trust and "supported"
+/* VOICE a shift tool: fast, quiet, exact
+   IDEA a chart under review: paste, see what gets removed, send
+   PICTURE the note itself, identifiers marked in one graphite tone, redacted tags beside
+   COLOUR white paper, near-black ink, graphite marker, green only for trust
    TYPE system sans for UI, system mono for the note
-   LAYOUT laptop: note 62% left, removal summary right, MDM band full width below; phone: stacked */
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#111214);--ink:light-dark(#141518,#ececec);--mute:light-dark(#5c6068,#a0a5ad);--line:light-dark(#e2e3e6,#2c2e33);--paper:light-dark(#fafaf8,#18191c);--ok:light-dark(#18794e,#4cc38a);--hl:light-dark(#3d4148,#c4c8ce);--c-name:var(--hl);--c-date:var(--hl);--c-id:var(--hl);--c-loc:var(--hl);--c-rare:var(--hl)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+   LAYOUT workstation: note 64% left, review rail right, actions pinned under the note; phone: stacked */
+:root{--bg:#ffffff;--ink:#141518;--mute:#5c6068;--line:#e2e3e6;--paper:#fafaf8;--ok:#18794e;--okbg:#e7f3ec;--hl:#3d4148;--hlbg:#e8e9eb;--warn:#a4400f}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#111214;--ink:#ececec;--mute:#a0a5ad;--line:#2c2e33;--paper:#18191c;--ok:#4cc38a;--okbg:#14261d;--hl:#c4c8ce;--hlbg:#2a2c31;--warn:#f29a6b}}
+:root[data-theme=dark]{--bg:#111214;--ink:#ececec;--mute:#a0a5ad;--line:#2c2e33;--paper:#18191c;--ok:#4cc38a;--okbg:#14261d;--hl:#c4c8ce;--hlbg:#2a2c31;--warn:#f29a6b}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
-.band{padding:clamp(20px,3vw,36px) max(4vw,16px)}
-.wrap{max-width:1240px;margin:0 auto}
-h1{max-width:24ch;font-size:clamp(28px,3.6vw,40px);line-height:1.05;letter-spacing:-.02em;margin:0 0 8px}
-.lede{margin:0;color:var(--mute);max-width:66ch}
-.grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:22px;margin-top:20px;align-items:start}
-@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:hidden}
+.band{padding:18px max(3vw,16px) 40px}
+.wrap{max-width:1280px;margin:0 auto}
+.head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin-bottom:14px}
+.brand{margin:0;font-weight:800;font-size:22px;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+.brand::before{content:"";width:18px;height:18px;border-radius:5px;background:var(--ok)}
+.trust{margin:0;font-size:14px;color:var(--mute)}
+.trust b{color:var(--ok);font-weight:600}
+.trust a{color:var(--mute)}
+.grid{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);gap:18px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
 .card{background:var(--paper);border:1px solid var(--line);border-radius:12px}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px}
 .bar.top{border-bottom:1px solid var(--line)}
 .bar.bot{border-top:1px solid var(--line)}
 .sp{flex:1}
-button{font:600 15px/1 system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button{font:600 15px/1 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:44px;padding:0 16px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
 button:hover{border-color:var(--mute)}
-button:focus-visible{outline:3px solid var(--c-date);outline-offset:2px}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--ok);outline-offset:2px}
 button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 button:disabled{opacity:.45;cursor:default}
+kbd{font:12px ui-monospace,Menlo,Consolas,monospace;padding:1px 5px;border:1px solid currentColor;border-radius:4px;opacity:.7;margin-left:6px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;padding:3px;background:var(--bg)}
 .seg button{border:0;min-height:38px;padding:0 12px;font-size:14px;background:none;color:var(--mute)}
 .seg button[aria-pressed=true]{background:var(--paper);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
-textarea,#view{display:block;width:100%;min-height:520px;margin:0;padding:16px 18px;border:0;background:transparent;color:var(--ink);font:15px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+textarea,#view{display:block;width:100%;height:min(62vh,640px);min-height:320px;margin:0;padding:16px 18px;border:0;background:transparent;color:var(--ink);font:15px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto}
 textarea{font-size:16px;resize:vertical;outline:none}
+textarea::placeholder{color:var(--mute);font-family:system-ui,sans-serif}
 #view{display:none}
-.hit{--c:var(--hl);border-radius:3px;padding:1px 0;background:color-mix(in srgb,var(--c) 13%,transparent);box-shadow:inset 0 -1.5px 0 var(--c);cursor:pointer;animation:hl .45s ease-out var(--d,0ms) both}
-.k-date{--c:var(--c-date)}.k-id{--c:var(--c-id)}.k-loc{--c:var(--c-loc)}.k-rare{--c:var(--c-rare)}
-@keyframes hl{from{background:transparent;box-shadow:inset 0 0 0 var(--c)}}
-.hit b{display:none;font-weight:600;font-size:.86em;padding:1px 5px;border-radius:4px;background:var(--c);color:var(--bg);white-space:nowrap}
-.k-rare:not(.kept){box-shadow:none;text-decoration:underline dashed var(--c);text-decoration-thickness:1.5px;text-underline-offset:3px}
-.hit.kept{background:none;box-shadow:none;outline:1.5px dashed var(--c);outline-offset:1px}
-.red .hit{background:none;box-shadow:none;animation:none}
+.hit{border-radius:3px;padding:1px 0;background:var(--hlbg);box-shadow:inset 0 -1.5px 0 var(--hl);cursor:pointer}
+.hit b{display:none;font-weight:600;font-size:.86em;padding:1px 5px;border-radius:4px;background:var(--hl);color:var(--bg);white-space:nowrap}
+.hit s{text-decoration:none}
+.hit.rare{background:none;box-shadow:none;text-decoration:underline dashed var(--hl);text-decoration-thickness:1.5px;text-underline-offset:3px}
+.hit.kept{background:none;box-shadow:none;text-decoration:none;outline:1.5px dashed var(--mute);outline-offset:1px}
+.red .hit{background:none;box-shadow:none;text-decoration:none}
 .red .hit s{display:none}
 .red .hit b{display:inline}
-.red .hit.kept s{display:inline;text-decoration:none}
+.red .hit.kept s{display:inline}
 .red .hit.kept b{display:none}
-.hit s{text-decoration:none}
-.hint{font-size:14px;color:var(--mute);margin:0}
-.rail{display:grid;gap:16px}
-.pad{padding:16px}
-h2{font-size:18px;margin:0 0 10px;letter-spacing:-.01em}
-.total{display:flex;align-items:baseline;gap:10px;margin-bottom:12px}
-.total b{font-size:clamp(38px,5vw,48px);line-height:1;font-variant-numeric:tabular-nums}
-.total span{color:var(--mute);font-size:15px}
-.rows{display:grid;gap:8px}
+.add{display:flex;gap:6px;flex:1 1 260px}
+.add input{flex:1;min-height:44px;padding:0 12px;font:16px system-ui,sans-serif;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink)}
+.status{margin:0;padding:0 14px 12px;font-size:14px;color:var(--mute)}
+.status.ok{color:var(--ok)}.status.warn{color:var(--warn)}
+.status a{color:inherit;font-weight:600}
+.rail{display:grid;gap:14px}
+.pad{padding:14px 16px}
+h2{font-size:17px;margin:0 0 8px;letter-spacing:-.01em}
+.total{display:flex;align-items:baseline;gap:8px;margin-bottom:8px}
+.total b{font-size:36px;line-height:1;font-variant-numeric:tabular-nums}
+.total span{color:var(--mute);font-size:14px}
+.rows{display:grid;gap:6px}
 .row{display:grid;grid-template-columns:8.5em minmax(0,1fr) 2em;gap:10px;align-items:center;font-size:14px}
-.row i{display:block;height:8px;border-radius:4px;background:var(--c);min-width:2px}
+.row i{display:block;height:6px;border-radius:3px;background:var(--hl);min-width:2px}
 .row em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
 .review{display:grid;gap:8px}
-.rv{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:10px;border-radius:9px;border:1px dashed color-mix(in srgb,var(--ink) 35%,var(--line))}
+.rv{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:10px;border-radius:9px;border:1px dashed var(--mute)}
 .rv p{margin:0;font-size:14px;color:var(--mute)}
 .rv q{font-weight:600;color:var(--ink);quotes:none}
 .rv button{grid-row:span 2;min-height:40px;font-size:14px;padding:0 12px}
 .empty{font-size:14px;color:var(--mute);margin:0}
-.mdm{margin-top:22px}
-.mgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:22px;align-items:start}
-@media(max-width:860px){.mgrid{grid-template-columns:minmax(0,1fr)}}
-.lvl{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:16px}
-.lvl b{font-size:clamp(44px,6vw,60px);line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.mdm{margin-top:18px}
+.mhead{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-bottom:6px}
+.mhead h2{margin:0}
+.mgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:22px;align-items:start;margin-top:12px}
+@media(max-width:900px){.mgrid{grid-template-columns:minmax(0,1fr)}}
+.lvl{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:14px}
+.lvl b{font-size:52px;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .lvl span{font-size:17px;font-weight:600}
 .lvl small{flex-basis:100%;color:var(--mute);font-size:14px}
-.el{padding:14px 0;border-top:1px solid var(--line)}
+.el{padding:12px 0;border-top:1px solid var(--line)}
 .el h3{display:flex;justify-content:space-between;gap:10px;font-size:16px;margin:0 0 8px}
 .el h3 span{font-weight:600;color:var(--mute)}
 .meter{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-bottom:8px}
@@ -86,90 +97,81 @@ h2{font-size:18px;margin:0 0 10px;letter-spacing:-.01em}
 .el li{margin:3px 0}
 .el li strong{color:var(--ink);font-weight:600}
 .sug{display:grid;gap:12px}
-.pot{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;padding:14px 16px;border-radius:10px;background:color-mix(in srgb,var(--ok) 12%,transparent);border:1px solid color-mix(in srgb,var(--ok) 45%,transparent)}
-.pot b{font-size:28px;line-height:1;color:var(--ok)}
-.pot span{font-size:15px}
+.pot{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;padding:12px 14px;border-radius:10px;background:var(--okbg);border:1px solid var(--ok)}
+.pot b{font-size:26px;line-height:1;color:var(--ok)}
 .sc{border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:14px}
 .sc h4{margin:0 0 4px;font-size:16px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
 .sc h4 small{font-weight:600;font-size:13px;color:var(--ok);white-space:nowrap}
 .sc p{margin:0 0 10px;font-size:14px;color:var(--mute)}
 .sc pre{margin:0 0 10px;padding:10px 12px;border-radius:8px;background:var(--paper);border:1px solid var(--line);font:13.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .sc button{min-height:38px;font-size:14px;padding:0 12px}
-.brand{margin:0 0 10px;font-weight:800;font-size:18px;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
-.brand::before{content:"";width:18px;height:18px;border-radius:5px;background:var(--ok);box-shadow:inset 0 0 0 4px color-mix(in srgb,var(--ok) 40%,#fff)}
-.trust{list-style:none;margin:16px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:8px 18px}
-.trust li{position:relative;padding:10px 12px 10px 34px;border-radius:10px;background:color-mix(in srgb,var(--ok) 9%,transparent);font-size:14.5px;color:var(--mute)}
-.trust li::before{content:"";position:absolute;left:13px;top:15px;width:9px;height:5px;border-left:2px solid var(--ok);border-bottom:2px solid var(--ok);transform:rotate(-45deg)}
-.trust b{color:var(--ink)}
-.legal{margin-top:28px;padding-top:22px;border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:28px;font-size:15px}
+.legal{margin-top:28px;padding-top:20px;border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:28px;font-size:15px}
 .legal.terms{display:block;max-width:86ch}
 .legal p,.legal li{color:var(--mute);margin:0 0 10px}
 .legal b{color:var(--ink)}
 .legal ol{margin:0;padding-left:20px}
 .legal code{font-size:13.5px}
 @media(max-width:760px){.legal{grid-template-columns:minmax(0,1fr)}}
-.lnk{font-size:15px;font-weight:600;color:var(--ink);padding:0 4px;min-height:44px;display:inline-flex;align-items:center}
-.fine{font-size:13px;color:var(--mute);margin:14px 0 0;max-width:86ch}
-@media(prefers-reduced-motion:reduce){.hit{animation:none}}
-@media(max-width:600px){textarea,#view{min-height:380px;padding:14px}.row{grid-template-columns:7.5em minmax(0,1fr) 2em}}
+@media(max-width:600px){kbd{display:none}textarea,#view{height:55vh;padding:14px}.row{grid-template-columns:7.5em minmax(0,1fr) 2em}}
 </style>
 </head>
 <body>
 <main class="band"><div class="wrap">
- <p class="brand">LocalChart</p>
- <h1>Scrub a note and check its MDM without the note ever leaving your browser</h1>
- <p class="lede">Paste a note. Identifiers are highlighted right away so you can check them before copying the redacted version. The MDM check estimates the chart level and points out documentation that may be missing.</p>
- <ul class="trust">
-  <li><b>Runs on your device.</b> All scrubbing and analysis happen in this browser tab.</li>
-  <li><b>Nothing is sent or saved.</b> No server, no account, no cookies, no analytics.</li>
-  <li><b>Works offline.</b> Load the page, turn off Wi-Fi, and it keeps working.</li>
- </ul>
+ <header class="head">
+  <p class="brand">LocalChart</p>
+  <p class="trust"><b>Runs only in this browser.</b> Nothing is sent or saved, and it works offline. <a href="#privacy">How you can check</a></p>
+ </header>
  <div class="grid">
   <section class="card" aria-label="Note">
    <div class="bar top">
-    <button class="pri" id="go">Scrub note</button>
-    <button id="mdmBtn">Analyze MDM</button>
-    <button id="edit" hidden>Edit</button>
+    <button class="pri" id="go">Scrub<kbd>Ctrl Enter</kbd></button>
+    <button id="edit" hidden>Edit text</button>
+    <button id="clear">New note</button>
     <span class="sp"></span>
     <button id="sample">Sample</button>
-    <button id="clear">Clear</button>
    </div>
-   <textarea id="src" spellcheck="false" aria-label="Clinical note"></textarea>
+   <textarea id="src" spellcheck="false" aria-label="Clinical note" placeholder="Paste the H&amp;P from Epic here. It is scrubbed the moment you paste."></textarea>
    <div id="view"></div>
-   <div class="bar bot" id="foot" hidden>
-    <div class="seg" role="group" aria-label="View"><button id="vH" aria-pressed="true">Highlighted original</button><button id="vR" aria-pressed="false">Redacted</button></div>
-    <span class="sp"></span>
-    <button class="pri" id="confirm">Confirm redactions</button>
-    <button id="oe" hidden>Copy for OpenEvidence</button>
-    <a id="oeLink" class="lnk" href="https://www.openevidence.com/" target="_blank" rel="noopener" hidden>Open OpenEvidence</a>
+   <div id="tools" hidden>
+    <div class="bar bot">
+     <div class="seg" role="group" aria-label="View"><button id="vH" aria-pressed="true">Highlighted</button><button id="vR" aria-pressed="false">Redacted</button></div>
+     <form class="add" id="addF"><input id="addW" autocomplete="off" placeholder="Missed a name or detail? Type it"><button>Redact</button></form>
+    </div>
+    <div class="bar bot">
+     <button class="pri" id="oe">Reviewed: copy for OpenEvidence<kbd>Ctrl Enter</kbd></button>
+     <button id="copyR">Copy redacted only</button>
+    </div>
+    <p class="status" id="status"></p>
    </div>
-   <div class="bar" id="hintBar" hidden><p class="hint" id="hint">Tap any highlight to keep that text. Check the dashed items on the right, then confirm.</p></div>
   </section>
   <aside class="rail">
    <section class="card pad">
-    <h2>What gets removed</h2>
+    <h2>Removed</h2>
     <div class="total"><b id="tot">0</b><span id="totL">items</span></div>
     <div class="rows" id="rows"></div>
    </section>
    <section class="card pad">
     <h2>Check these</h2>
-    <div class="review" id="review"><p class="empty">Rare details that can identify someone without a name show up here.</p></div>
+    <div class="review" id="review"><p class="empty">Details that can identify someone without a name appear here. Tap any highlight in the note to keep it.</p></div>
    </section>
   </aside>
  </div>
- <section class="card pad mdm" id="mdm" aria-label="MDM analysis"><p class="empty">Press Analyze MDM to estimate the level.</p></section>
- <p class="fine">Sample note is made up. Scrubbing uses written rules for all 18 Safe Harbor identifier types and can miss unusual phrasing, so read the highlights first. The MDM estimate follows the 2023 AMA rules for ED visits (99282 to 99285, two of three elements). It is a coding aid, not a coding decision. Only add documentation for work you actually did.</p>
+ <section class="card pad mdm" aria-label="MDM check">
+  <div class="mhead"><h2>MDM level check</h2><button id="mdmBtn">Check this note</button></div>
+  <p class="empty" id="mdmHint">For a finished note with your MDM written. Estimates the 2023 ED E/M level and lists documentation that may be missing.</p>
+  <div id="mdm"></div>
+ </section>
  <section class="legal" id="privacy">
   <div>
    <h2>How your data is handled</h2>
    <p>LocalChart processes everything you paste on your own device, inside your web browser. The text you enter is never transmitted to, stored on or logged by any server operated by LocalChart or anyone else. This page has no accounts, database, cookies, analytics or third-party scripts.</p>
-   <p>The page's security policy (<code>connect-src 'none'</code>) tells your browser to block every outbound network connection from this page, so it cannot send what you paste, even by mistake. When you close or reload the tab, the text is gone.</p>
+   <p>The page's security policy (<code>connect-src 'none'</code>) tells your browser to block every outbound network connection from this page, so it cannot send what you paste, even by mistake. Text is cleared when you press New note, after 10 minutes without activity, or when you close or reload the tab.</p>
    <p>Because LocalChart never receives, creates, maintains or transmits protected health information, it does not act as a HIPAA covered entity or business associate for your use of this page, and no business associate agreement is needed.</p>
   </div>
   <div>
    <h2>Check it yourself</h2>
    <ol>
-    <li>Load this page, then turn on airplane mode or disconnect from Wi-Fi. Scrubbing and MDM analysis keep working.</li>
+    <li>Load this page, then turn on airplane mode or disconnect from Wi-Fi. Everything keeps working.</li>
     <li>Open your browser's developer tools, choose the Network tab, then paste and scrub a note. No requests appear.</li>
     <li>View the page source. All of the code is in this one file, with nothing loaded from elsewhere.</li>
    </ol>
@@ -178,15 +180,15 @@ h2{font-size:18px;margin:0 0 10px;letter-spacing:-.01em}
  <section class="legal terms" id="terms">
   <h2>Terms of use</h2>
   <p><b>You review the result.</b> Automated de-identification can miss identifiers. Review every highlight before copying text out of this page. You remain responsible for confirming that any text you share is de-identified under HIPAA (45 CFR 164.514) and for following your employer's policies on clinical documentation and outside tools.</p>
-  <p><b>Not professional advice.</b> MDM estimates are educational and based on the published 2023 AMA CPT guidelines for emergency department E/M services. They are not coding, billing, legal or medical advice. Final code selection rests with the treating clinician and their coding professionals. Document only work you actually performed.</p>
+  <p><b>Not professional advice.</b> MDM estimates and generated differentials are educational and based on published guidance, including the 2023 AMA CPT guidelines for emergency department E/M services. They are not coding, billing, legal or medical advice. Clinical decisions and final code selection rest with the treating clinician. Document only work you actually performed.</p>
   <p><b>No warranty.</b> LocalChart is provided as is, without warranties of any kind. To the fullest extent permitted by law, LocalChart and its makers are not liable for any damages arising from its use.</p>
-  <p>CPT is a registered trademark of the American Medical Association. &copy; 2026 LocalChart.</p>
+  <p>Sample note is made up. CPT is a registered trademark of the American Medical Association. &copy; 2026 LocalChart.</p>
  </section>
 </div></main>
 <script>
 {
 /* PHI detection engine: pure functions, no network, no dependencies */
-const STOP=new Set(`The This That These Those He She They It We I You His Her Their Its Our My Patient Pt Pts ED ER EMS ICU CT MRI EKG ECG CXR HPI ROS MDM PMH PSH FH SH Exam Plan Assessment Impression History Denies No Not Yes Left Right Bilateral Mild Moderate Severe AF Afib DOB MRN CSN Dr Mr Mrs Ms Miss Mx Doctor MD DO RN NP PA Room Rm Bed Bay Per And Or With Without At In On For To From By Of As After Before Daughter Son Wife Husband Mother Father Brother Sister Partner Emergency Department Neurosurgery Neurology Cardiology Medicine Surgery Hospital Medical Center Clinic Health Street Avenue Road January February March April May June July August September October November December Monday Tuesday Wednesday Thursday Friday Saturday Sunday Arrival Triage Home Labs Vitals Pain Fall Head Neck Chest Abdomen General Neuro Skin Psych Discussed Will Was Is Has Had Normal Negative Positive Unknown Retired Called Spoke Seen Signed Electronically Cosigned Attending Resident PCP Name Contact Note Provider Insurance Member Plan Group Policy Account Encounter CA Kaiser Stanford`.split(/\s+/));
+const STOP=new Set(`The This That These Those He She They It We I You His Her Their Its Our My Patient Pt Pts ED ER EMS ICU CT MRI EKG ECG CXR HPI ROS MDM PMH PSH FH SH Exam Plan Assessment Impression History Denies No Not Yes Left Right Bilateral Mild Moderate Severe AF Afib DOB MRN CSN Dr Mr Mrs Ms Miss Mx Doctor MD DO RN NP PA Room Rm Bed Bay Per And Or With Without At In On For To From By Of As After Before Daughter Son Wife Chief Complaint Reason Visit Assessment Subjective Objective Physical Review Systems Medications Allergies Social Family Surgical Past Husband Mother Father Brother Sister Partner Emergency Department Neurosurgery Neurology Cardiology Medicine Surgery Hospital Medical Center Clinic Health Street Avenue Road January February March April May June July August September October November December Monday Tuesday Wednesday Thursday Friday Saturday Sunday Arrival Triage Home Labs Vitals Pain Fall Head Neck Chest Abdomen General Neuro Skin Psych Discussed Will Was Is Has Had Normal Negative Positive Unknown Retired Called Spoke Seen Signed Electronically Cosigned Attending Resident PCP Name Contact Note Provider Insurance Member Plan Group Policy Account Encounter CA Kaiser Stanford`.split(/\s+/));
 const FIRST=new Set(`James John Robert Michael William David Richard Joseph Thomas Charles Christopher Daniel Matthew Anthony Donald Steven Paul Andrew Joshua Kenneth Kevin Brian George Timothy Ronald Edward Jason Jeffrey Ryan Jacob Gary Nicholas Eric Jonathan Stephen Larry Justin Scott Brandon Benjamin Samuel Gregory Alexander Patrick Jack Dennis Jerry Tyler Aaron Jose Adam Nathan Henry Zachary Douglas Peter Kyle Noah Ethan Jeremy Walter Christian Keith Roger Terry Austin Sean Gerald Carl Harold Dylan Arthur Lawrence Jordan Jesse Bryan Bruce Gabriel Logan Alan Juan Albert Elijah Wayne Randy Vincent Mason Ralph Bobby Russell Bradley Philip Eugene Mary Patricia Jennifer Linda Elizabeth Barbara Susan Jessica Sarah Karen Lisa Nancy Betty Sandra Margaret Ashley Kimberly Emily Donna Michelle Carol Amanda Melissa Deborah Stephanie Dorothy Rebecca Sharon Laura Cynthia Amy Kathleen Angela Shirley Brenda Emma Anna Pamela Nicole Samantha Katherine Christine Helen Debra Rachel Carolyn Janet Maria Catherine Heather Diane Olivia Julie Joyce Victoria Ruth Virginia Lauren Kelly Christina Joan Evelyn Judith Andrea Hannah Megan Cheryl Jacqueline Martha Madison Teresa Gloria Sara Janice Kathryn Abigail Sophia Frances Alice Judy Isabella Julia Denise Danielle Marilyn Beverly Charlotte Natalie Theresa Diana Brittany Doris Kayla Alexis Priya Wei Mei Raj Ahmed Mohammed Fatima Aisha Carlos Luis Miguel Jorge Rosa Ana Carmen Sofia Lucia Elena Yuki Hiroshi Kenji Rahul Anjali Arjun Deepa Linh Minh Thanh Jae Hyun`.split(/\s+/));
 const MON={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
 const MONRX='(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
@@ -201,7 +203,7 @@ const PASSES=[
  {name:'Final check: rare identifiers',cats:['rare'],h:[16,17,18]}
 ];
 const escRe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-function detect(text){
+function detect(text,extra){
  const H=[];
  const add=(s,e,cat,hid,tag,why,extra)=>{if(e>s)H.push(Object.assign({s,e,cat,hid,tag,why},extra||{}))};
  const each=(rx,fn)=>{for(const m of text.matchAll(rx))fn(m)};
@@ -252,6 +254,10 @@ function detect(text){
  const relAlt=REL.map(w=>'['+w[0].toUpperCase()+w[0]+']'+w.slice(1)).join('|');
  each(new RegExp('\\b('+relAlt+')(?:\'s)?\\s*,?[ \\t]+(?:named[ \\t]+)?([A-Z][a-z\'\\-]+(?:[ \\t]+[A-Z][a-z\'\\-]+)?)','dg'),m=>person(m.indices[2][0],m[2],'family',m[1].toLowerCase()));
  each(/\b(?:discussed with|spoke with|seen by|[Pp]er|consulted|paged|called)[ \t]+([A-Z][a-z'\u2019-]+(?:[ \t]+[A-Z][a-z'\u2019-]+)?)/dg,m=>person(m.indices[1][0],m[1],'other'));
+ /* Epic openers: "Maria Lopez is a 92 y.o. female", scribe attestations, bare LAST, FIRST header lines */
+ each(/(?:^|[.:\n][ \t]*)([A-Z][a-zA-Z'\u2019-]+(?:[ \t]+[A-Z]\.?)?(?:[ \t]+[A-Z][a-zA-Z'\u2019-]+){0,2})[ \t]+(?:is|was)[ \t]+an?[ \t]+\d{1,3}[ \t-]*(?:y\.?o\.?|yo\b|years?|yr|months?|mo\b|weeks?|wk|days?)/dg,m=>person(m.indices[1][0],m[1],'patient'));
+ each(/\bI,[ \t]+([A-Z][a-z'-]+(?:[ \t]+[A-Z][a-z'-]+){0,2}),[ \t]+(?:am|have|was)\b/dg,m=>person(m.indices[1][0],m[1],'clinician'));
+ each(/^[ \t]*([A-Z][A-Z'-]{1,},[ \t]*[A-Z][A-Za-z'-]+(?:[ \t]+[A-Z][A-Za-z'-]*)?)[ \t]*$/gm,m=>person(m.index+m[0].indexOf(m[1]),m[1],'patient'));
  each(/\b([A-Z][a-z]+)[ \t]+([A-Z][a-z'-]{2,})\b/dg,m=>{if(FIRST.has(m[1])&&!STOP.has(m[2]))person(m.index,m[0],'other')});
  /* propagate every confirmed name token across the note */
  for(const p of P)for(const k of p.keys){if(k.length<3)continue;for(const m of text.matchAll(new RegExp('\\b'+escRe(k)+'\\b','gi'))){if(/[A-Z]/.test(text[m.index]))add(m.index,m.index+k.length,'name',1,null,'Repeat of a name found earlier',{p})}}
@@ -271,16 +277,20 @@ function detect(text){
   [/\b(?:progeria|Hutchinson-Gilford|Fabry(?: disease)?|Gaucher(?: disease)?|Pompe(?: disease)?|Niemann-Pick|Creutzfeldt-Jakob(?: disease)?|kuru|Ebola|Marburg|smallpox|anthrax|plague|leprosy|Hansen'?s disease|fibrodysplasia ossificans progressiva|Batten disease|Krabbe disease|Tay-Sachs|Erdheim-Chester|harlequin ichthyosis|epidermolysis bullosa)\b/gi,18,'[RARE CONDITION]','Very rare diagnosis narrows to few people; keep it if the MDM needs it'],
   [/\b(?:tattoos?|tattooed|birthmark|port-wine stain)\b(?:[ \t]+(?:of|reading|saying|that says)[ \t]+(?:an?[ \t]+)?[\w'"\u201c\u201d-]+)?/gi,16,'[DISTINGUISHING MARK]','Unique physical mark'],
   [/\b(?:photo(?:graph)?s? (?:attached|taken|uploaded)|fingerprints?|retinal scan|voice recording)\b/gi,17,'[IMAGE/BIOMETRIC]','Photo or biometric reference'],
-  [/\b(?:goes by|known as|nicknamed|aka)[ \t]+["\u201c']?[A-Z][\w'-]+["\u201d']?/g,18,'[NICKNAME]','Nickname'],
+  [/\b(?:[Gg]oes by|[Kk]nown as|[Nn]icknamed|aka)[ \t]+["\u201c']?[A-Z][\w'-]+["\u201d']?/g,18,'[NICKNAME]','Nickname'],
   [/(?:^|(?<=\s))@[A-Za-z0-9_]{3,}/g,18,'[HANDLE]','Social media handle'],
   [/\b(?:Room|Rm|Bed|Bay)[ \t]*#?[ \t]*\d+[A-Z]?\b/g,18,'[ROOM]','Room or bed number'],
   [/\b(?:in (?:police )?custody|inmate|incarcerated|on parole|under arrest)\b/gi,18,'[LEGAL STATUS]','Custody status narrows the population'],
   [/\b(?:works|working|employed)[ \t]+(?:at|for)[ \t]+((?:[A-Z][\w&'.-]*[ \t]?){1,4})/g,18,'[EMPLOYER]','Named employer']
  ];
- for(const [rx,hid,tag,why] of R)each(rx,m=>{let s=m.index,str=m[0];if(tag==='[EMPLOYER]'){const i=str.search(/[A-Z]/);s+=i;str=str.slice(i).trimEnd()}else if(tag==='[NICKNAME]'){const i=str.search(/["\u201c'][A-Z]|[A-Z]/);s+=i;str=str.slice(i)}add(s,s+str.length,'rare',hid,tag,why,{rare:true})});
+ for(const [rx,hid,tag,why] of R)each(rx,m=>{let s=m.index,str=m[0];if(tag==='[EMPLOYER]'){const i=str.search(/[A-Z]/);s+=i;str=str.slice(i).trimEnd()}else if(tag==='[NICKNAME]'){const mm=str.match(/(?:by|as|named|aka)[ \t]+/);const i=mm.index+mm[0].length;s+=i;str=str.slice(i)}add(s,s+str.length,'rare',hid,tag,why,{rare:true,kept:tag==='[RARE CONDITION]'})});
+ /* words the user asked to redact everywhere */
+ for(const w of (extra||[])){const t=w.trim();if(t.length<2)continue;for(const m of text.matchAll(new RegExp((/^\w/.test(t)?'\\b':'')+escRe(t)+(/\w$/.test(t)?'\\b':''),'gi')))add(m.index,m.index+m[0].length,'name',18,'[REDACTED]','Added by you')}
  /* resolve overlaps: earliest, then longest wins */
  H.sort((a,b)=>a.s-b.s||(b.e-b.s)-(a.e-a.s));
  const out=[];let end=-1;for(const h of H){if(h.s>=end){out.push(h);end=h.e}}
+ /* join a first and last name tagged separately into one tag */
+ for(let i=out.length-1;i>0;i--){const a=out[i-1],b=out[i];if(a.cat==='name'&&b.cat==='name'&&a.tag===b.tag&&/^[ \t,]*$/.test(text.slice(a.e,b.s))){a.e=b.e;out.splice(i,1)}}
  out.forEach(h=>{h.orig=text.slice(h.s,h.e);delete h.p});
  return out;
 }
@@ -362,57 +372,93 @@ function analyzeMDM(t){
 }
 
 
-const SAMPLE="ED PROVIDER NOTE\nPatient: GARCIA-LOPEZ, Maria    DOB: 03/14/1934    MRN: 48291037\nCSN: 7781200394    Arrival: 11/22/2026 02:14    Room 14B\nPCP: Dr. Alan Whitfield, Lucile Valley Medical Group\n\nHPI: 92 yo F brought in by her son, Daniel, from Sunrise Gardens Assisted Living at 1847 Alameda Street, Palo Alto, CA 94301 after a mechanical fall around 01:30. Struck head on nightstand, no LOC per staff. She is a retired federal judge and was featured in the news last month. History of Fabry disease and paroxysmal AF on apixaban. Daughter Rosa (cell 650-555-0142) reports she is at her baseline mild dementia. Patient goes by \"Mimi\". She has a tattoo of a hummingbird on her left forearm.\n\nPer Dr. Whitfield's 10/30/2026 note, apixaban was started 9/15/2026; last dose last night per daughter.\n\nExam: GCS 15, 3 cm occipital hematoma, no midline C-spine tenderness. Moves all extremities. Ms. Garcia-Lopez is oriented x2, baseline per Rosa.\n\nED course: CBC, BMP, PT/INR, EKG, CT head and CT C-spine ordered. Labs unremarkable. CT head and C-spine without acute findings per radiology. Ambulated with walker at baseline.\n\nMDM: 92F on apixaban with fall and head strike. Considered intracranial hemorrhage, cervical spine fracture and syncope. Workup reassuring. Return precautions reviewed with daughter. Continue apixaban. Discharge back to facility.\n\nInsurance Member ID: XKH448812933. Daughter's email: rosa.lopez@examplemail.com\nElectronically signed by: Jordan Ellis, MD    11/22/2026 04:52\n";
+const SAMPLE="ED Provider Note\nPatient: GARCIA-LOPEZ, Maria    DOB: 03/14/1934    MRN: 48291037\nArrival: 11/22/2026 02:14    Room 14B\n\nChief Complaint: Fall, head strike\n\nHPI: Maria Garcia-Lopez is a 92 y.o. female with paroxysmal AF on apixaban, Fabry disease and mild dementia brought in by her son, Daniel, from Sunrise Gardens Assisted Living at 1847 Alameda Street, Palo Alto, CA 94301 after a mechanical fall around 01:30. Tripped on a rug walking to the bathroom and struck her occiput on the nightstand. No LOC per staff. Denies headache, neck pain, chest pain, palpitations or dizziness before the fall. Last apixaban dose last night per daughter Rosa (cell 650-555-0142). She is a retired federal judge and was featured in the news last month. Goes by \"Mimi\".\n\nPMH: paroxysmal AF, Fabry disease, mild dementia, HTN\nMeds: apixaban 2.5 mg BID, metoprolol 25 mg BID\nPCP: Dr. Alan Whitfield, Lucile Valley Medical Group (last seen 10/30/2026)\n\nExam:\nVitals: BP 148/82, HR 78 irregular, RR 16, SpO2 97% RA, T 36.7\nGeneral: elderly woman, NAD, at baseline per daughter\nHead: 3 cm occipital hematoma, no step-off\nNeck: no midline C-spine tenderness, full ROM\nNeuro: GCS 15, oriented x2 (baseline), moves all extremities, no focal deficits\nSkin: tattoo of a hummingbird on L forearm, no other injuries\nExt: no hip pain, full ROM bilateral hips\n\nInsurance Member ID: XKH448812933. Daughter's email: rosa.lopez@examplemail.com\n";
+const OE_URL='https://www.openevidence.com/';
+const OE_PROMPT=`You are an emergency medicine attending. Below is a de-identified ED history and physical. Labs, imaging and ED course may be missing or pending: reason from the history and exam, and never assume a result. Write in concise ED shorthand, no preamble. Never invent findings, results, interpretations, consultant discussions or dispositions; write *** wherever information is missing.
+
+1. ONE-LINER
+Restate the case in one line.
+
+2. ED DIFFERENTIAL
+A list, most likely first. Always include the can't-miss diagnoses for this presentation, marked [CAN'T MISS]. Under each:
+- H&P for / against: the specific history and exam features from the note.
+- Evidence: the decision rule, guideline or key study that guides the ED workup (e.g. HEART, PERC, Wells, Canadian CT Head, NEXUS, Canadian C-spine, Ottawa, PECARN, San Francisco Syncope, ACEP clinical policies), with its key number. Score what the H&P allows and put *** after each score; list the elements still needed.
+- Workup: what to order to confirm or exclude it, and what can be skipped and why.
+
+3. MDM (plain text lines, no markdown, under 180 words, ready to paste into Epic)
+MDM - [chief complaint]
+[age] [sex] with [pertinent history] presenting with [complaint and key H&P features].
+Ddx includes [can't-miss diagnoses first], [others].
+Most likely [diagnosis] given [specific H&P findings].
+[Each can't-miss diagnosis]: less likely given [specific H&P finding]; [test or rule] ***.
+[Each applicable rule]: *** ([elements] *).
+Workup: [tests recommended above]. Results: ***.
+[Only if ECG or imaging recommended] ECG/imaging independently interpreted by me: ***.
+[Only if history came partly from someone else] Independent historian: *** because ***.
+Treatment: ***. Considered observation/admission vs discharge: *** because ***.
+Disposition: ***. Return precautions: [specific to this presentation].
+MDM reviewed and confirmed by treating physician: ***
+
+DE-IDENTIFIED H&P:
+`;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const CATS=[['name','Names','var(--c-name)'],['date','Dates and ages','var(--c-date)'],['id','Numbers, contact','var(--c-id)'],['loc','Places','var(--c-loc)'],['rare','Rare details','var(--c-rare)']];
+const CATS=[['name','Names'],['date','Dates and ages'],['id','Numbers, contact'],['loc','Places'],['rare','Rare details']];
 const src=$('src'),view=$('view');
-let text='',hits=[],confirmed=false,mode='h';
-const render=()=>{let o='',i=0;const L=Math.max(1,text.length);hits.forEach((h,j)=>{o+=esc(text.slice(i,h.s))+`<span class="hit k-${h.cat}${h.kept?' kept':''}" data-i="${j}" style="--d:${Math.round(h.s/L*380)}ms" title="${esc(h.tag+' · '+h.why)}"><s>${esc(h.orig)}</s><b>${esc(h.tag)}</b></span>`;i=h.e});view.innerHTML=o+esc(text.slice(i))};
-const summary=()=>{const act=hits.filter(h=>!h.kept);$('tot').textContent=act.length;$('totL').textContent=act.length===1?'item':'items'+(hits.length-act.length?' ('+(hits.length-act.length)+' kept)':'');const max=Math.max(1,...CATS.map(c=>act.filter(h=>h.cat===c[0]).length));$('rows').innerHTML=CATS.map(([k,n,c])=>{const v=act.filter(h=>h.cat===k).length;return `<div class="row" style="--c:${c}"><span>${n}</span><i style="width:${v?v/max*100:0}%"></i><em>${v}</em></div>`}).join('')};
-const drawReview=()=>{const r=hits.map((h,i)=>[h,i]).filter(([h])=>h.rare);$('review').innerHTML=r.length?r.map(([h,i])=>`<div class="rv"><p><q>${esc(h.orig)}</q></p><button data-i="${i}">${h.kept?'Redact':'Keep'}</button><p>${esc(h.why)}</p></div>`).join(''):'<p class="empty">No rare identifiers in this note.</p>'};
+let text='',hits=[],extra=[],mode='h',last=Date.now();
+const isOn=()=>view.style.display==='block';
+const status=(m,cls)=>{const s=$('status');s.className='status'+(cls?' '+cls:'');s.innerHTML=m};
+const render=()=>{let o='',i=0;hits.forEach((h,j)=>{o+=esc(text.slice(i,h.s))+`<span class="hit${h.rare?' rare':''}${h.kept?' kept':''}" data-i="${j}" title="${esc(h.tag+' · '+h.why+(h.kept?' (kept)':''))}"><s>${esc(h.orig)}</s><b>${esc(h.tag)}</b></span>`;i=h.e});view.innerHTML=o+esc(text.slice(i))};
+const summary=()=>{const act=hits.filter(h=>!h.kept),k=hits.length-act.length;$('tot').textContent=act.length;$('totL').textContent=(act.length===1?'item':'items')+(k?' · '+k+' kept':'');const n=c=>act.filter(h=>h.cat===c).length,max=Math.max(1,...CATS.map(c=>n(c[0])));$('rows').innerHTML=CATS.map(([c,l])=>`<div class="row"><span>${l}</span><i style="width:${n(c)/max*100}%"></i><em>${n(c)}</em></div>`).join('')};
+const drawReview=()=>{const g=new Map();hits.forEach((h,i)=>{if(!h.rare)return;const k=h.orig.toLowerCase();if(!g.has(k))g.set(k,{h,ids:[]});g.get(k).ids.push(i)});$('review').innerHTML=g.size?[...g.values()].map(({h,ids})=>`<div class="rv"><p><q>${esc(h.orig)}</q>${ids.length>1?' \u00d7'+ids.length:''}</p><button data-i="${ids.join(',')}">${h.kept?'Redact':'Keep'}</button><p>${esc(h.why)}${h.kept?' \u00b7 kept':''}</p></div>`).join(''):'<p class="empty">No rare identifiers in this note.</p>'};
+const leak=()=>{const w=leakScan(applyHits(text,hits));if(w.length)status('Check before copying: '+esc(w.join(', '))+'. Type anything missed in the box above.','warn');else status('Re-scan found nothing left to flag. Tap a highlight to keep it, or type anything missed above.')};
 const setMode=m=>{mode=m;view.classList.toggle('red',m==='r');$('vH').setAttribute('aria-pressed',m==='h');$('vR').setAttribute('aria-pressed',m==='r')};
-const setConfirm=c=>{confirmed=c;$('oe').hidden=!c;$('oeLink').hidden=!c;$('confirm').textContent=c?'Copy redacted note':'Confirm redactions';$('hint').textContent=c?'Redactions confirmed. Copy the redacted note, or copy it with ED differential instructions for OpenEvidence and paste it there.':'Tap any highlight to keep that text. Check the dashed items on the right, then confirm.'};
-const toggle=i=>{const h=hits[i];if(!h)return;h.kept=!h.kept;const el=view.querySelector(`[data-i="${i}"]`);if(el){el.classList.toggle('kept',h.kept);el.style.animation='none'}drawReview();summary();if(confirmed)setConfirm(false)};
-function scrub(){text=src.value;if(!text.trim())return;hits=detect(text);render();src.style.display='none';view.style.display='block';$('foot').hidden=false;$('hintBar').hidden=false;$('edit').hidden=false;setMode('h');setConfirm(false);summary();drawReview()}
-function toEdit(){src.style.display='block';view.style.display='none';$('foot').hidden=true;$('hintBar').hidden=true;$('edit').hidden=true}
+function scrub(){
+ text=src.value;if(!text.trim())return;
+ const prev=new Map(hits.map(h=>[h.s+':'+h.e,h.kept]));
+ hits=detect(text,extra);hits.forEach(h=>{const k=h.s+':'+h.e;if(prev.has(k))h.kept=prev.get(k)});
+ render();src.style.display='none';view.style.display='block';$('tools').hidden=false;$('edit').hidden=false;$('go').hidden=true;
+ setMode(mode);summary();drawReview();leak();
+}
+function toEdit(){src.style.display='block';view.style.display='none';$('tools').hidden=true;$('edit').hidden=true;$('go').hidden=false;src.focus()}
+function reset(msg){src.value='';text='';hits=[];extra=[];toEdit();summary();drawReview();$('mdm').innerHTML='';$('mdmHint').hidden=false;if(msg)status(msg)}
+const toggle=i=>{const h=hits[i];if(!h)return;const v=!h.kept;hits.forEach(x=>{if(x===h||(h.rare&&x.rare&&x.orig.toLowerCase()===h.orig.toLowerCase()))x.kept=v});render();summary();drawReview();leak()};
+async function copyText(t){try{await navigator.clipboard.writeText(t);return true}catch(e){const a=document.createElement('textarea');a.value=t;a.setAttribute('readonly','');a.style.cssText='position:fixed;top:0;left:0;opacity:0';document.body.appendChild(a);a.select();let ok=false;try{ok=document.execCommand('copy')}catch(_){}a.remove();return ok}}
+async function copyOE(){
+ if(!hits.length&&!text)return;
+ const ok=await copyText(OE_PROMPT+applyHits(text,hits));
+ if(!ok){status('Your browser blocked copying. Switch to Redacted view, select the text and press Ctrl+C.','warn');return}
+ let opened=null;try{opened=window.open(OE_URL,'_blank');if(opened)opened.opener=null}catch(e){}
+ status(`Copied the instructions and redacted H&amp;P. ${opened?'OpenEvidence opened in a new tab':'<a href="'+OE_URL+'" target="_blank" rel="noopener">Open OpenEvidence</a>'}; paste with Ctrl+V.`,'ok');
+}
 const meter=(l,p)=>'<div class="meter">'+[1,2,3,4].map(i=>`<i class="${i<=l?'f':i<=p?'p':''}"></i>`).join('')+'</div>';
 function mdm(){
- const t=view.style.display==='block'?text:src.value;if(!t.trim())return;
+ const t=isOn()?text:src.value;if(!t.trim()){$('mdm').innerHTML='<p class="empty">Paste a note first.</p>';return}
+ $('mdmHint').hidden=true;
  const a=analyzeMDM(t),D=a.D;
  const pmap={Problems:'p',Data:'d',Risk:'r'};let pp=a.P.lvl,pd=a.D.lvl,pr=a.R.lvl;
  a.S.forEach(s=>{const k=pmap[s.elem];if(!k||!s.to)return;const v=LV[k].indexOf(s.to);if(k==='p')pp=Math.max(pp,v);if(k==='d')pd=Math.max(pd,v);if(k==='r')pr=Math.max(pr,v)});
  const li=(b,x)=>`<li><strong>${esc(b)}</strong> ${esc(x)}</li>`;
- const dItems=[li('Category 1 ('+D.n1+(D.n1>=3?', met':', needs 3')+'):',[D.tests.length+' unique tests ('+D.tests.map(x=>x.label).join(', ')+')',D.ext.length?D.ext.length+' outside note':'',D.hist?'independent historian':''].filter(Boolean).join(', ')||'none found'),li('Category 2:',D.interp.length?'independent read of '+D.interp.map(x=>x.label).join(', '):'no independent interpretation documented'),li('Category 3:',D.disc.length?'discussion: '+D.disc.map(x=>x.term).join('; '):'no discussion with another clinician documented')].join('');
+ const dItems=[li('Category 1 ('+D.n1+(D.n1>=3?', met':', needs 3')+'):',[D.tests.length+' unique tests'+(D.tests.length?' ('+D.tests.map(x=>x.label).join(', ')+')':''),D.ext.length?D.ext.length+' outside note':'',D.hist?'independent historian':''].filter(Boolean).join(', ')),li('Category 2:',D.interp.length?'independent read of '+D.interp.map(x=>x.label).join(', '):'no independent interpretation documented'),li('Category 3:',D.disc.length?'discussion: '+D.disc.map(x=>x.term).join('; '):'no discussion with another clinician documented')].join('');
  const ev=e=>e.length?e.map(x=>li(x.term+':',x.ev)).join(''):'<li>Nothing found</li>';
  const el=(n,lv,names,p,why,items)=>`<div class="el"><h3>${n}<span>${names[lv]}</span></h3>${meter(lv,p)}<ul><li>${esc(why)}</li>${items}</ul></div>`;
- const up=a.pot>a.level;
- $('mdm').innerHTML=`<div class="mgrid"><div><h2>MDM as written</h2><div class="lvl"><b>${a.code}</b><span>${a.name} MDM</span><small>Level is set by the middle of the three elements below.</small></div>${el('Problems',a.P.lvl,LV.p,pp,a.P.why,ev(a.P.ev))}${el('Data',D.lvl,LV.d,pd,'Moderate needs 1 category, extensive needs 2.',dItems)}${el('Risk',a.R.lvl,LV.r,pr,a.R.why,ev(a.R.ev))}</div><div class="sug"><h2>Documentation to check</h2>${up?`<div class="pot"><b>${a.potCode}</b><span>is supportable if the first ${a.S.filter(s=>s.from&&s.to).length>1?'two additions are':'addition is'} true and added to the note</span></div>`:`<p class="empty">No changes would move the level. The items below still make the note easier to defend.</p>`}${a.S.map((s,i)=>`<div class="sc"><h4>${esc(s.title)}${s.to?`<small>${esc(s.elem)}${s.from?': '+esc(s.from)+' to ':' '}${esc(s.to)}</small>`:''}</h4><p>${esc(s.why)}</p><pre id="s${i}">${esc(s.text)}</pre><button data-c="s${i}">Copy text</button></div>`).join('')||'<p class="empty">Nothing missing found.</p>'}</div></div>`;
+ const up=a.pot>a.level,nUp=a.S.filter(s=>s.from&&s.to).length;
+ $('mdm').innerHTML=`<div class="mgrid"><div><div class="lvl"><b>${a.code}</b><span>${a.name} MDM as written</span><small>Level is the middle of the three elements below. Striped bars show what the additions on the right could support.</small></div>${el('Problems',a.P.lvl,LV.p,pp,a.P.why,ev(a.P.ev))}${el('Data',D.lvl,LV.d,pd,'Moderate needs 1 category, extensive needs 2.',dItems)}${el('Risk',a.R.lvl,LV.r,pr,a.R.why,ev(a.R.ev))}</div><div class="sug">${up?`<div class="pot"><b>${a.potCode}</b><span>is supportable if ${nUp>1?'these additions are':'this addition is'} true and added to the note</span></div>`:`<p class="empty">No change below would move the level. These still make the note easier to defend.</p>`}${a.S.map((s,i)=>`<div class="sc"><h4>${esc(s.title)}${s.to?`<small>${esc(s.elem)}${s.from?': '+esc(s.from)+' to ':' '}${esc(s.to)}</small>`:''}</h4><p>${esc(s.why)}</p><pre id="s${i}">${esc(s.text)}</pre><button data-c="s${i}">Copy text</button></div>`).join('')||'<p class="empty">Nothing missing found.</p>'}</div></div>`;
 }
-const copy=async(t,btn,label)=>{try{await navigator.clipboard.writeText(t);btn.textContent='Copied'}catch(e){btn.textContent='Copy blocked here'}setTimeout(()=>btn.textContent=label,1600)};
+src.addEventListener('paste',()=>setTimeout(scrub,0));
 view.addEventListener('click',e=>{const t=e.target.closest('.hit');if(t)toggle(+t.dataset.i)});
-$('review').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(b)toggle(+b.dataset.i)});
-$('mdm').addEventListener('click',e=>{const b=e.target.closest('button[data-c]');if(b)copy($(b.dataset.c).textContent,b,'Copy text')});
-const OE_PROMPT=`You are an emergency medicine attending. Treat the de-identified ED note below as the workup so far. Write in concise ED shorthand, no preamble. Never invent findings, results, interpretations, consultant discussions or dispositions; write *** wherever information is missing.
-
-1. ONE-LINER: restate the case in one line.
-
-2. ED DIFFERENTIAL: a list, most likely diagnosis first. Always include the can't-miss diagnoses for this presentation and mark them [CAN'T MISS]. Under each diagnosis:
-- For / against: specific findings from the note.
-- Evidence: the decision rule, guideline or key study that applies to the ED workup (e.g. HEART, PERC, Wells, Canadian CT Head, NEXUS, Canadian C-spine, Ottawa, PECARN, San Francisco Syncope, ACEP clinical policies). Calculate the score when the data allow and put *** right after it so I can confirm it; otherwise list the missing elements.
-- Next step: workup not yet done that would confirm or exclude this diagnosis and change management, or say no further testing is needed and why.
-
-3. PASTE-READY MDM: one paragraph plus a disposition line, written as the treating physician. Include the presentation and the life threats considered; the most likely diagnosis and the findings supporting it; for each can't-miss diagnosis, why it is less likely or excluded, citing findings, tests or rule scores (*** after each score); tests ordered and reviewed; disposition and medication decisions (Disposition: *** if not stated). End with exactly: MDM reviewed and confirmed by treating physician: ***
-
-DE-IDENTIFIED NOTE:
-`;
-$('oe').onclick=()=>copy(OE_PROMPT+applyHits(text,hits),$('oe'),'Copy for OpenEvidence');
-$('go').onclick=scrub;$('mdmBtn').onclick=mdm;$('edit').onclick=toEdit;
+$('review').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(!b)return;const ids=b.dataset.i.split(',').map(Number),v=!hits[ids[0]].kept;ids.forEach(i=>hits[i].kept=v);render();summary();drawReview();leak()});
+$('mdm').addEventListener('click',async e=>{const b=e.target.closest('button[data-c]');if(!b)return;const ok=await copyText($(b.dataset.c).textContent);b.textContent=ok?'Copied':'Copy blocked';setTimeout(()=>b.textContent='Copy text',1500)});
+$('addF').addEventListener('submit',e=>{e.preventDefault();const w=$('addW').value.trim();if(!w)return;extra.push(w);$('addW').value='';scrub()});
+$('go').onclick=scrub;$('edit').onclick=toEdit;$('clear').onclick=()=>reset('');$('mdmBtn').onclick=mdm;
 $('vH').onclick=()=>setMode('h');$('vR').onclick=()=>setMode('r');
-$('confirm').onclick=()=>{if(!confirmed){setConfirm(true);setMode('r');return}copy(applyHits(text,hits),$('confirm'),'Copy redacted note')};
-$('sample').onclick=()=>{src.value=SAMPLE;scrub();mdm()};
-$('clear').onclick=()=>{toEdit();src.value='';hits=[];summary();drawReview();$('mdm').innerHTML='<p class="empty">Press Analyze MDM to estimate the level.</p>';src.focus()};
-src.value=SAMPLE;scrub();mdm();
+$('oe').onclick=copyOE;
+$('copyR').onclick=async()=>{const ok=await copyText(applyHits(text,hits));status(ok?'Copied the redacted note.':'Your browser blocked copying. Switch to Redacted view, select the text and press Ctrl+C.',ok?'ok':'warn')};
+$('sample').onclick=()=>{reset('');src.value=SAMPLE;scrub()};
+document.addEventListener('keydown',e=>{last=Date.now();if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();isOn()?copyOE():scrub()}});
+['pointerdown','input'].forEach(t=>document.addEventListener(t,()=>{last=Date.now()}));
+setInterval(()=>{if((src.value||text)&&Date.now()-last>600000)reset('Cleared after 10 minutes without activity.')},30000);
+src.focus();
 }
 </script>
 </body>
