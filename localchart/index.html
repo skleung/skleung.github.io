@@ -239,7 +239,7 @@ function detect(text,extra){
  /* --- names --- */
  const P=[];
  const person=(start,str,role,rel)=>{
-  const toks=[];for(const t of str.matchAll(/[A-Za-z][A-Za-z'\u2019-]*/g)){let w=t[0].replace(/['\u2019]s$/,'');const c=w[0].toUpperCase()+w.slice(1).toLowerCase();if(STOP.has(w)||STOP.has(c)||w.length<2){if(toks.length)break;else continue}toks.push({w,s:start+t.index,e:start+t.index+w.length})}
+  const toks=[];for(const t of str.matchAll(/[A-Za-z][A-Za-z'\u2019-]*/g)){let w=t[0].replace(/['\u2019]s$/,'');const c=w[0].toUpperCase()+w.slice(1).toLowerCase();if(w.length<2&&toks.length)continue;if(STOP.has(w)||STOP.has(c)||w.length<2){if(toks.length)break;else continue}toks.push({w,s:start+t.index,e:start+t.index+w.length})}
   if(!toks.length)return;
   const keys=new Set();toks.forEach(t=>{keys.add(t.w.toLowerCase());t.w.split('-').forEach(p=>p.length>2&&keys.add(p.toLowerCase()))});
   let p=P.find(x=>[...keys].some(k=>x.keys.has(k)));
@@ -259,6 +259,10 @@ function detect(text,extra){
  each(/\bI,[ \t]+([A-Z][a-z'-]+(?:[ \t]+[A-Z][a-z'-]+){0,2}),[ \t]+(?:am|have|was)\b/dg,m=>person(m.indices[1][0],m[1],'clinician'));
  each(/^[ \t]*([A-Z][A-Z'-]{1,},[ \t]*[A-Z][A-Za-z'-]+(?:[ \t]+[A-Z][A-Za-z'-]*)?)[ \t]*$/gm,m=>person(m.index+m[0].indexOf(m[1]),m[1],'patient'));
  each(/\b([A-Z][a-z]+)[ \t]+([A-Z][a-z'-]{2,})\b/dg,m=>{if(FIRST.has(m[1])&&!STOP.has(m[2]))person(m.index,m[0],'other')});
+ /* name directly followed by age/sex ("Mariah Lopez, 24F", "Pt Evelyn Marsh, 84F", "Javier Ruiz, 41M from") and newborn labels */
+ const CLIN=/^(?:Chest|Abdominal|Abd|Flank|Back|Head|Neck|Knee|Ankle|Pain|Fever|Fall|Shortness|Breath|Cough|Syncope|Weakness|Nausea|Vomiting|Headache|Rash|Trauma|Injury|Laceration|Seizure|Altered|Mental|Status|Sore|Throat|Eye|Ear|Dizziness|Palpitations|Chief|Complaint|Male|Female|Baby|Boy|Girl)$/;
+ each(/\b([A-Z][a-zA-Z'\u2019-]+(?:[ \t]+[A-Z]\.?)?(?:[ \t]+[A-Z][a-zA-Z'\u2019-]+){1,2}),?[ \t]+\(?(?:\d{1,3}[ \t]*(?:y\.?o\.?\b|yo\b|y\/o\b|-?year[- ]old|-?yr\b|F\b|M\b|-month-old|-day-old)|DOB\b|age[ \t]+\d)/dg,m=>{const w=m[1].split(/[ \t]+/);if(w.some(x=>CLIN.test(x)||STOP.has(x)&&w.length<3))return;person(m.indices[1][0],m[1],'patient')});
+ each(/\b[Bb]aby[ \t]+(?:boy|girl)[ \t]+([A-Z][a-zA-Z'\u2019-]+)/dg,m=>person(m.indices[1][0],m[1],'patient'));
  /* propagate every confirmed name token across the note */
  for(const p of P)for(const k of p.keys){if(k.length<3)continue;for(const m of text.matchAll(new RegExp('\\b'+escRe(k)+'\\b','gi'))){if(/[A-Z]/.test(text[m.index]))add(m.index,m.index+k.length,'name',1,null,'Repeat of a name found earlier',{p})}}
  const cnt={};P.sort((a,b)=>a.first-b.first).forEach(p=>{const base=p.role==='patient'?'PATIENT':p.role==='clinician'?'CLINICIAN':p.rel?p.rel.toUpperCase():'PERSON';cnt[base]=(cnt[base]||0)+1;p.label=base;p.n=cnt[base]});
@@ -267,8 +271,11 @@ function detect(text,extra){
  /* --- places --- */
  each(/\b\d{1,6}[ \t]+(?:[A-Z][a-z]+[ \t]){1,3}(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Way|Court|Ct|Place|Pl|Terrace|Circle|Highway|Hwy)\b\.?(?:,?[ \t]*(?:Apt|Unit|#)[ \t]*\w+)?/g,m=>add(m.index,m.index+m[0].length,'loc',2,'[ADDRESS]','Street address'));
  each(new RegExp('\\b([A-Z][a-z]+(?:[ \\t][A-Z][a-z]+){0,2}),[ \\t]*(?:'+STATES+')[ \\t]+(\\d{5}(?:-\\d{4})?)\\b','dg'),m=>{add(m.indices[1][0],m.indices[1][1],'loc',2,'[CITY]','City (state can stay under Safe Harbor)');add(m.indices[2][0],m.indices[2][1],'loc',2,'[ZIP]','ZIP code')});
- each(/\b(?:lives in|living in|resident of|visiting from|moved from|transferred from|brought from|travel(?:ed|led)? to)[ \t]+((?:[A-Z][a-z]+[ \t]?){1,3})/dg,m=>{const w=m[1].trim().split(/\s+/);if(STOP.has(w[0]))return;add(m.indices[1][0],m.indices[1][0]+m[1].trimEnd().length,'loc',2,'[PLACE]','Town or place the patient is tied to')});
- each(/\b(?:[A-Z][a-zA-Z'.]+[ \t]){1,4}(?:Hospital|Medical Center|Medical Group|Clinic|Health Center|Urgent Care|Nursing Home|Nursing Facility|Skilled Nursing|Rehab(?:ilitation)? Center|Assisted Living|Memorial|Pharmacy|Elementary|High School|Middle School|University|College|Church|Correctional Facility|Jail|Prison|Shelter)\b/g,m=>add(m.index,m.index+m[0].length,'loc',2,'[FACILITY]','Named facility'));
+ each(/\b(?:[Ll]ives in|[Ll]iving in|[Rr]esident of|[Vv]isiting from|[Mm]oved from|[Tt]ransferred from|[Bb]rought from|[Tt]ravel(?:ed|led)? to)[ \t]+((?:[A-Z][a-z]+[ \t]?){1,3})/dg,m=>{const w=m[1].trim().split(/\s+/);if(STOP.has(w[0]))return;add(m.indices[1][0],m.indices[1][0]+m[1].trimEnd().length,'loc',2,'[PLACE]','Town or place the patient is tied to')});
+ each(/\b(?:[A-Z][a-zA-Z'.]+[ \t]){1,4}(?:Hospital|Medical Center|Medical Group|Clinic|Health Center|Urgent Care|Nursing Home|Nursing Facility|Skilled Nursing|Rehab(?:ilitation)? Center|Assisted Living|Senior Living|Senior Center|Care Center|Retirement Community|Memory Care|Memorial|Pharmacy|Elementary|High School|Middle School|University|College|Church|Correctional Facility|Jail|Prison|Shelter)\b/g,m=>add(m.index,m.index+m[0].length,'loc',2,'[FACILITY]','Named facility'));
+ each(/\b(?:[A-Z][a-zA-Z'.]+[ \t]){1,3}(?:Cardiology|Pediatrics|Orthopedics|Orthopaedics|Dermatology|Oncology|Neurology|Gastroenterology|Pulmonology|Urology|Nephrology|Psychiatry|Family Medicine|Internal Medicine|Associates|Medical Associates|Physicians|Healthcare|Health|Imaging|Dialysis|Surgery Center|Surgical Center|Women's Health|Behavioral Health|Pediatric Group)\b/g,m=>{const w=m[0].trim().split(/[ \t]+/);if(STOP.has(w[0])&&w.length<3)return;add(m.index,m.index+m[0].length,'loc',2,'[FACILITY]','Named practice or facility')});
+ each(/\b(?:[A-Z][a-z]+[ \t]){1,3}(?:County|Parish|Borough|Township)\b/g,m=>add(m.index,m.index+m[0].length,'loc',2,'[COUNTY]','County or other area smaller than a state'));
+ each(/\b([A-Z][a-zA-Z&'.-]+(?:[ \t]+[A-Z][a-zA-Z&'.-]+){0,2})[ \t]+(?:graduate[ \t]+|grad[ \t]+|medical[ \t]+|law[ \t]+|nursing[ \t]+|PhD[ \t]+|college[ \t]+|undergraduate[ \t]+)?(?:student|employee|professor|faculty member|staff member|alum(?:nus|na)?)\b/dg,m=>{const w=m[1].split(/[ \t]+/);if(['The','A','An','Patient','Pt','He','She'].includes(w[0])||CLIN.test(w[0]))return;add(m.indices[1][0],m.indices[1][1],'loc',18,'[AFFILIATION]','School or employer narrows who this is')});
  /* --- final check: rare and quasi-identifiers --- */
  const R=[
   [/\b(?:CEO|CFO|COO|founder|co-founder|senator|congress(?:man|woman)|mayor|governor|(?:federal |district |superior court )?judge|professional (?:athlete|football player|basketball player|baseball player|soccer player|hockey player)|NFL|NBA|MLB|NHL|Olympi(?:an|c athlete)|actor|actress|celebrity|famous|news anchor|influencer|pastor|rabbi|imam|bishop|city council(?:man|woman|member)?)\b/gi,18,'[PUBLIC ROLE]','Public or rare occupation can single someone out'],
@@ -279,9 +286,9 @@ function detect(text,extra){
   [/\b(?:photo(?:graph)?s? (?:attached|taken|uploaded)|fingerprints?|retinal scan|voice recording)\b/gi,17,'[IMAGE/BIOMETRIC]','Photo or biometric reference'],
   [/\b(?:[Gg]oes by|[Kk]nown as|[Nn]icknamed|aka)[ \t]+["\u201c']?[A-Z][\w'-]+["\u201d']?/g,18,'[NICKNAME]','Nickname'],
   [/(?:^|(?<=\s))@[A-Za-z0-9_]{3,}/g,18,'[HANDLE]','Social media handle'],
-  [/\b(?:Room|Rm|Bed|Bay)[ \t]*#?[ \t]*\d+[A-Z]?\b/g,18,'[ROOM]','Room or bed number'],
+  [/\b(?:[Rr]oom|Rm|[Bb]ed|Bay)[ \t]*#?[ \t]*\d+[A-Z]?\b/g,18,'[ROOM]','Room or bed number'],
   [/\b(?:in (?:police )?custody|inmate|incarcerated|on parole|under arrest)\b/gi,18,'[LEGAL STATUS]','Custody status narrows the population'],
-  [/\b(?:works|working|employed)[ \t]+(?:at|for)[ \t]+((?:[A-Z][\w&'.-]*[ \t]?){1,4})/g,18,'[EMPLOYER]','Named employer']
+  [/\b(?:[Ww]orks|[Ww]orking|[Ee]mployed)[ \t]+(?:at|for)[ \t]+((?:[A-Z][\w&'.-]*[ \t]?){1,4})/g,18,'[EMPLOYER]','Named employer']
  ];
  for(const [rx,hid,tag,why] of R)each(rx,m=>{let s=m.index,str=m[0];if(tag==='[EMPLOYER]'){const i=str.search(/[A-Z]/);s+=i;str=str.slice(i).trimEnd()}else if(tag==='[NICKNAME]'){const mm=str.match(/(?:by|as|named|aka)[ \t]+/);const i=mm.index+mm[0].length;s+=i;str=str.slice(i)}add(s,s+str.length,'rare',hid,tag,why,{rare:true,kept:tag==='[RARE CONDITION]'})});
  /* words the user asked to redact everywhere */
@@ -291,6 +298,7 @@ function detect(text,extra){
  const out=[];let end=-1;for(const h of H){if(h.s>=end){out.push(h);end=h.e}}
  /* join a first and last name tagged separately into one tag */
  for(let i=out.length-1;i>0;i--){const a=out[i-1],b=out[i];if(a.cat==='name'&&b.cat==='name'&&a.tag===b.tag&&/^[ \t,]*$/.test(text.slice(a.e,b.s))){a.e=b.e;out.splice(i,1)}}
+ {const used=[...new Set(out.filter(h=>h.p).map(h=>h.p))];const c2={};used.sort((a,b)=>a.first-b.first).forEach(p=>{c2[p.label]=(c2[p.label]||0)+1;p.n2=c2[p.label]});used.forEach(p=>{p.tag='['+p.label+(c2[p.label]>1?' '+p.n2:'')+']'});out.forEach(h=>{if(h.p)h.tag=h.p.tag})}
  out.forEach(h=>{h.orig=text.slice(h.s,h.e);delete h.p});
  return out;
 }
@@ -304,71 +312,161 @@ function leakScan(out){
 }
 
 
-/* MDM estimator: 2023 AMA/CPT ED E/M rules (99282-99285), rule-based, local only */
+/* MDM estimator: 2023 AMA/CPT ED E/M rules (99282-99285), rule-based, local only.
+   v2: negation and clause aware, test/drug dictionaries, interpretation tied to a named test,
+   no "supportable" level, suggestions are questions shown only when the work appears to exist. */
 const LV={p:['','Minimal','Low','Moderate','High'],d:['','Minimal','Limited','Moderate','Extensive'],r:['','Minimal','Low','Moderate','High']};
 const MDMNAME=['','Straightforward','Low','Moderate','High'];
 const CODE=['','99282','99283','99284','99285'];
-const TESTS=[
- [/\bCBC\b|complete blood count/i,'CBC','lab'],[/\bBMP\b|basic metabolic|chem ?7/i,'BMP','lab'],[/\bCMP\b|comprehensive metabolic/i,'CMP','lab'],
- [/\bPT\/INR\b|\bINR\b|\bcoags?\b/i,'PT/INR','lab'],[/\bPTT\b/,'PTT','lab'],[/\btroponins?\b|\btrop\b/i,'Troponin','lab'],[/\blipase\b/i,'Lipase','lab'],
- [/\bUA\b|urinalysis/i,'Urinalysis','lab'],[/\blactate\b|lactic acid/i,'Lactate','lab'],[/\bBNP\b/,'BNP','lab'],[/d-?dimer/i,'D-dimer','lab'],
- [/blood cultures?/i,'Blood cultures','lab'],[/\b[VA]BG\b|blood gas/i,'Blood gas','lab'],[/type and screen|\bT&S\b/i,'Type and screen','lab'],
- [/\bhCG\b|pregnancy test/i,'hCG','lab'],[/\bLFTs?\b|hepatic panel/i,'LFTs','lab'],[/\bTSH\b/,'TSH','lab'],[/\bCK\b|creatine kinase/i,'CK','lab'],
- [/\bethanol\b|\bEtOH level/i,'Ethanol','lab'],[/\bUDS\b|urine drug|tox screen/i,'Urine drug screen','lab'],[/\bmagnesium\b|\bMg level/i,'Magnesium','lab'],
- [/\bE[KC]Gs?\b/,'EKG','ekg'],[/\bCT (?:of the )?head\b|\bhead CT\b|\bCTH\b/i,'CT head','img'],[/\bCT\b[^.\n]{0,25}\bC-?spine\b|\bCT cervical/i,'CT C-spine','img'],
- [/\bCTA? (?:of the )?chest\b|\bCT PE\b/i,'CT chest','img'],[/\bCT (?:of the )?(?:abd(?:omen)?|A\/P)\b|\bCTAP\b/i,'CT abdomen/pelvis','img'],[/\bCTA (?:head|neck)/i,'CTA head/neck','img'],
- [/\bCXR\b|chest x-?ray/i,'Chest X-ray','img'],[/\b(?:x-?ray|XR)s? (?:of )?(?:the )?(?:left |right )?(\w+)/i,'X-ray','img'],[/\bultrasound\b|\bPOCUS\b|\bFAST exam\b/i,'Ultrasound','img'],[/\bMRI\b/,'MRI','img']
-];
-const HIGH_WORDS=/\b(intracranial hemorrhage|intracranial bleed|subdural|epidural hematoma|subarachnoid|stroke|myocardial infarction|acute coronary syndrome|pulmonary embol\w*|aortic dissection|sepsis|septic shock|diabetic ketoacidosis|GI bleed|respiratory failure|anaphylaxis|ectopic pregnancy|testicular torsion|ovarian torsion|cauda equina|overdose|status epilepticus|perforat\w*|bowel obstruction|meningitis|tamponade|tension pneumothorax|cardiac arrest|hyperkalemia|cervical (?:spine )?fracture|spinal cord injury)\b/gi;
-const HIGH_ABBR=/\b(ICH|SDH|SAH|CVA|STEMI|NSTEMI|ACS|PE|DKA|SBO|AAA)\b/g;
-const MOD_WORDS=/\b(exacerbation|flare|worsening|uncontrolled|pneumonia|pyelonephritis|fracture|syncope|chest pain|abdominal pain|headache|fever|dehydration|head strike|head injury|fall on anticoagulation|cholecystitis|appendicitis|kidney stone|nephrolithiasis|cellulitis)\b/gi;
-const LOW_WORDS=/\b(sprain|strain|contusion|URI|viral syndrome|UTI|cystitis|simple laceration|laceration|otitis|pharyngitis|conjunctivitis|rash|stable chronic)\b/gi;
-const RISK_HIGH=/\b(admit\w*|admission|hospitali[sz]\w*|observation|obs status|ICU|transfer(?:red)? to|DNR|DNI|goals of care|comfort care|emergency surgery|to the OR|heparin drip|insulin drip|(?:IV|IM) (?:morphine|hydromorphone|fentanyl|lorazepam|midazolam|ketamine)|fentanyl|dilaudid)\b/gi;
-const RISK_MOD=/\b(?:continue[ds]?|hold(?:ing)?|held|start(?:ed|ing)?|stop(?:ped)?|discontinu\w*|increase[ds]?|decrease[ds]?|adjust\w*|prescri\w*|Rx|refill(?:ed)?)\b[^.\n]{0,25}\b(?:apixaban|rivaroxaban|warfarin|heparin|enoxaparin|insulin|metformin|prednisone|antibiotics?|amoxicillin|cephalexin|ceftriaxone|azithromycin|doxycycline|ondansetron|oxycodone|hydrocodone|\w+(?:pril|sartan|olol|statin|azole|mycin|cillin|floxacin|pam|lam|semide))\b|\b(?:homeless|unhoused|uninsured|(?:cannot|can't|unable to) afford|no transportation|food insecur\w*)\b/gi;
-const RISK_LOW=/\b(acetaminophen|tylenol|ibuprofen|motrin|naproxen|over the counter|OTC|splint)\b/gi;
+
+/* ---------- text preparation ---------- */
+const NEG_BEFORE=/\b(?:no|not|denies|denied|deny|negative for|without(?! contrast)|free of|absence of|never|nor|rules? out|ruled out)\b/i;
+const NEG_CLAUSE=/\b(?:deferred|defer|not indicated|not needed|not obtained|not done|declined|declines|refused|unlikely to be needed|no indication)\b/i;
+/* clauses: split on sentence ends, semicolons, newlines and "but" */
+function clauses(t){
+  const out=[];let i=0;
+  const rx=/[.;!?\n]+(?=\s|$)|\n|\bbut\b/gi;let m;
+  while((m=rx.exec(t))){out.push({s:i,text:t.slice(i,m.index)});i=m.index+m[0].length}
+  if(i<t.length)out.push({s:i,text:t.slice(i)});
+  return out.filter(c=>c.text.trim());
+}
 function snip(t,i,len){let a=Math.max(0,i-28),b=Math.min(t.length,i+len+34);let s=t.slice(a,b).replace(/\s+/g,' ').trim();return (a>0?'…':'')+s+(b<t.length?'…':'')}
-function firstHits(t,rx,max){const out=[],seen=new Set();for(const m of t.matchAll(rx)){const k=m[0].toLowerCase();if(seen.has(k))continue;seen.add(k);out.push({term:m[0],ev:snip(t,m.index,m[0].length)});if(out.length>=max)break}return out}
+/* find affirmed matches: the clause must not carry a deferral word, and no negation cue may sit before the term in its clause */
+function affirmed(t,cl,rx,opts={}){
+  const out=[];const g=new RegExp(rx.source,rx.flags.includes('g')?rx.flags:rx.flags+'g');
+  for(const c of cl){
+    for(const m of c.text.matchAll(g)){
+      const before=c.text.slice(0,m.index);
+      if(!opts.keepNeg&&(NEG_BEFORE.test(before.slice(-60))||NEG_CLAUSE.test(c.text)))continue;
+      out.push({term:m[0],m,ev:snip(t,c.s+m.index,m[0].length),clause:c.text,at:c.s+m.index});
+    }
+  }
+  return out;
+}
+const uniq=(a,key)=>{const s=new Set();return a.filter(x=>{const k=key(x);if(s.has(k))return false;s.add(k);return true})};
+
+/* ---------- dictionaries ---------- */
+const TESTS=[
+ [/\bCBC\b|complete blood count|\bWBC\b|\bHgb\b|\bhemoglobin\b|\bplatelets?\b|\bANC\b/i,'CBC','lab'],
+ [/\bBMP\b|basic metabolic|chem ?7|\bBUN\b|\bcreatinine\b|\bCr\b|\bpotassium\b|\bsodium\b|\bglucose\b/i,'BMP','lab'],
+ [/\bCMP\b|comprehensive metabolic/i,'CMP','lab'],[/\bPT\/INR\b|\bINR\b|\bcoags?\b/i,'PT/INR','lab'],[/\bPTT\b/,'PTT','lab'],
+ [/\btroponins?\b|\btrop\b|hs-?cTn/i,'Troponin','lab'],[/\blipase\b/i,'Lipase','lab'],[/\bUA\b|urinalysis/i,'Urinalysis','lab'],
+ [/urine culture/i,'Urine culture','lab'],[/\blactate\b|lactic acid/i,'Lactate','lab'],[/\bBNP\b|NT-?proBNP/i,'BNP','lab'],
+ [/d-?dimer/i,'D-dimer','lab'],[/blood cultures?/i,'Blood cultures','lab'],[/\b[VA]BG\b|blood gas/i,'Blood gas','lab'],
+ [/type and (?:screen|cross)|\bT&S\b/i,'Type and screen','lab'],[/\bhCG\b|pregnancy test/i,'hCG','lab'],[/\bLFTs?\b|hepatic panel/i,'LFTs','lab'],
+ [/\bTSH\b/,'TSH','lab'],[/\bCK\b|creatine kinase/i,'CK','lab'],[/\bCRP\b|C-reactive/i,'CRP','lab'],[/procalcitonin/i,'Procalcitonin','lab'],
+ [/\bCSF\b|\bLP\b|lumbar puncture/i,'CSF studies','lab'],[/acetaminophen level|APAP level|salicylate level/i,'Drug levels','lab'],
+ [/\bethanol\b|\bEtOH level/i,'Ethanol','lab'],[/\bUDS\b|urine drug|tox screen/i,'Urine drug screen','lab'],
+ [/\bmagnesium\b|\bMg level/i,'Magnesium','lab'],[/\bammonia\b/i,'Ammonia','lab'],[/\bESR\b|sed rate/i,'ESR','lab'],
+ [/\bE[KC]Gs?\b|electrocardiogram/i,'EKG','ekg'],
+ [/\bCT (?:of the )?head\b|\bhead CT\b|\bCTH\b/i,'CT head','img'],[/\bCT\b[^.\n]{0,25}\bC-?spine\b|\bCT cervical/i,'CT C-spine','img'],
+ [/\bCTPA\b|\bCTA? (?:of the )?chest\b|\bCT PE\b|CT pulmonary angio\w*/i,'CT chest','img'],
+ [/\bCT (?:of the )?(?:abd(?:omen)?|A\/P)\b|\bCTAP\b|\bCT (?:renal )?stone\b|\bCT KUB\b/i,'CT abdomen/pelvis','img'],
+ [/\bCTA (?:head|neck)/i,'CTA head/neck','img'],[/\bCXR\b|chest x-?ray|chest radiograph/i,'Chest X-ray','img'],
+ [/\b(?:x-?rays?|XRs?|radiographs?) (?:of )?(?:the )?(?:left |right )?(?:ankle|foot|wrist|hand|knee|hip|shoulder|elbow|pelvis|spine|femur|tibia|forearm|finger|toe)|\b(?:ankle|foot|wrist|hand|knee|hip|shoulder|elbow|pelvis) (?:x-?rays?|XRs?|films?)/i,'X-ray','img'],
+ [/\bultrasound\b|\bPOCUS\b|\bFAST exam\b|\bechocardiogra\w*|\becho\b/i,'Ultrasound','img'],[/\bMRI\b/,'MRI','img']
+];
+/* threats to life or bodily function (diagnosed, treated, or worked up) */
+const HIGH=/\b(intracranial (?:hemorrhage|bleed)|subdural|epidural hematoma|subarachnoid|SAH|ICH|stroke|myocardial infarction|STEMI|NSTEMI|acute coronary syndrome|ACS|pulmonary embol\w*|PE(?!\s*:)|aortic dissection|dissection|sepsis|septic shock|shock|diabetic ketoacidosis|DKA|GI (?:bleed\w*|hemorrhage)|(?:upper|lower) GI bleed\w*|melena|hematemesis|hematochezia|respiratory failure|hypercapni\w*|anaphylaxis|ectopic pregnancy|testicular torsion|ovarian torsion|cauda equina|overdose|suicidal ideation|\bSI\b(?= with| and|,|\.)|homicidal ideation|status epilepticus|perforat\w*|bowel obstruction|SBO|meningitis|tamponade|tension pneumothorax|cardiac arrest|hyperkalemia|cervical (?:spine )?fracture|spinal cord injury|febrile (?:neonate|infant)|neonatal fever|AAA|ruptured)\b/gi;
+const MOD=/\b(exacerbation|flare|worsening|uncontrolled|pneumonia|pyelonephritis|fracture|syncope|syncopi\w*|chest (?:pain|tightness|pressure)|abdominal pain|flank pain|headache|fever|febrile|dehydration|head strike|head injury|fall|cholecystitis|appendicitis|kidney stone|nephrolithiasis|ureterolithiasis|renal colic|cellulitis|diverticulitis|pancreatitis|colitis|gastroenteritis|asthma|COPD|bronchitis|atrial fibrillation|afib|hypertensive urgency|hyperglycemia|hypoglycemia|anemia|DVT|deep vein thrombosis|abscess|migraine|vertigo|alcohol withdrawal|intoxication|concussion|dislocation|burns?|allergic reaction|angioedema|epistaxis|dyspnea|shortness of breath|vomiting|confusion|altered mental status|AMS|weakness)\b/gi;
+const SYMPTOM=/^(?:fever|febrile|vomiting|headache|abdominal pain|chest (?:pain|tightness|pressure)|flank pain|dyspnea|shortness of breath|weakness|confusion|fall)$/i;
+const LOW=/\b(sprain|strain|contusion|URI|viral syndrome|UTI|cystitis|laceration|otitis|pharyngitis|conjunctivitis|rash|abrasion|stable chronic)\b/gi;
+const DDX_CUE=/\b(?:ddx|includes|differential|concern for|considered|rule out|r\/o|evaluat\w* for|worked up for|unlikely|less likely|cannot exclude)\b/i;
+/* drugs: prescription (moderate when given, prescribed, continued, held or changed) */
+const RX=/\b(apixaban|rivaroxaban|dabigatran|edoxaban|warfarin|heparin|enoxaparin|insulin|metformin|prednisone|methylprednisolone|dexamethasone|hydrocortisone|antibiotics?|amoxicillin|augmentin|cephalexin|cefazolin|ceftriaxone|cefepime|piperacillin|zosyn|vancomycin|azithromycin|doxycycline|ampicillin|gentamicin|acyclovir|nitrofurantoin|ciprofloxacin|levofloxacin|metronidazole|clindamycin|ondansetron|zofran|metoclopramide|reglan|prochlorperazine|compazine|droperidol|haloperidol|olanzapine|ketorolac|toradol|tamsulosin|flomax|pantoprazole|famotidine|albuterol|duonebs?|ipratropium|magnesium sulfate|furosemide|lasix|nitroglycerin|aspirin|clopidogrel|diltiazem|metoprolol|amiodarone|labetalol|hydralazine|norepinephrine|epinephrine|levetiracetam|keppra|lorazepam|diazepam|midazolam|ketamine|propofol|morphine|hydromorphone|dilaudid|fentanyl|oxycodone|hydrocodone|tramadol|naloxone|potassium chloride|PRBCs?|transfus\w*|tPA|alteplase|tenecteplase|\w+(?:pril|sartan|olol|statin|azole|mycin|cillin|floxacin|cycline|pam|lam|semide|tidine|prazole))\b/gi;
+const RX_ACT=/\b(?:given|gave|administered|received|start(?:ed|ing)?|initiat\w*|continue[ds]?|resum\w*|hold(?:ing)?|held|stop(?:ped)?|discontinu\w*|increase[ds]?|decrease[ds]?|adjust\w*|prescri\w*|Rx|refill(?:ed)?|treated with|improved with|relief with|drip|IV|IM|PO|mg|mcg|units?|nebs?|x ?\d)\b/i;
+const OTC_RX=/\b(?:prescri\w*|Rx)\b[^.\n]{0,30}\b(?:naproxen|ibuprofen)\b|\b(?:naproxen|ibuprofen)\b[^.\n]{0,20}\b(?:prescri\w*|Rx)\b/i;
+const OTC=/\b(acetaminophen|tylenol|ibuprofen|motrin|naproxen|aleve|over the counter|OTC|splint|ACE wrap|crutches|RICE)\b/gi;
+const PARENTERAL_CS=/\b(?:IV|IM|intravenous|intramuscular)\b[^.\n]{0,20}\b(?:morphine|hydromorphone|dilaudid|fentanyl|ketamine|lorazepam|midazolam|diazepam)\b|\b(?:morphine|hydromorphone|dilaudid|fentanyl|ketamine|lorazepam|midazolam)\b[^.\n]{0,12}\b(?:IV|IM|mcg)\b/gi;
+const HOSP=/\b(?:admit(?:ted)? to|admission to|to be admitted|will (?:be )?admit\w*|admitted|accepted (?:to|by|for)|transfer(?:red)? to|observation (?:unit|admission|status|bed)|obs (?:unit|status)|ICU (?:admission|bed)|inpatient psychiatr\w*|to the OR|emergency surgery)\b/gi;
+const HOSP_WEIGHED=/\b(?:considered|discussed|offered|weighed|declined|refused)\b[^.\n]{0,40}\b(?:admission|admit\w*|observation|hospitali[sz]ation|transfer)\b|\b(?:admission|observation)\b[^.\n]{0,30}\b(?:considered|offered|declined|refused)\b/i;
+const HIGH_RISK_OTHER=/\b(?:goals of care|code status|DNR|DNI|comfort care|heparin drip|insulin drip|norepinephrine|vasopressor|pressors?|intubat\w*|BiPAP|NIPPV|tPA|alteplase|tenecteplase|thrombolys\w*)\b/gi;
+const SDOH=/\b(?:homeless|unhoused|uninsured|(?:cannot|can't|unable to) afford|no transportation|food insecur\w*)\b/gi;
+const DISCH=/\b(?:discharg\w*|sent home|home with|back to (?:facility|SNF|nursing))\b/i;
+const HIST_EXPLICIT=/\bindependent historian\b|\bhistory (?:obtained |provided |taken )?(?:in part )?(?:per|from|by)\b|\bhistory per\b|\bper (?:EMS|facility|family|nursing home|caregiver|police|parents?)\b|\bcollateral (?:from|obtained)\b/i;
+const CANT_GIVE=/\b(?:dementia|unable to (?:give|provide)|nonverbal|non-verbal|intubated|obtunded|altered|confused|intoxicated|infant|neonate|toddler|\d+-day-old|\d+ ?(?:mo|month)s?[- ]old)\b/i;
+const FAMILY_REPORT=/\b(?:mother|father|parents?|daughter|son|wife|husband|caregiver|family|EMS|facility nurse|police)\b[^.\n]{0,40}\b(?:reports?|states?|says|notes?|describes?)\b/i;
+const DISC=/\b(?:discuss\w* (?:the case |management |bleeding risk |findings )?(?:[^.\n]{0,30}?)with|spoke (?:with|to)|curbsided|d\/w|consulted|paged|accepted by)\b[^.\n]{0,45}\b(?:Dr\.?|MD\b|DO\b|attending|neurosurg\w*|cardiolog\w*|surg\w*|hospitalist|intensivist|ICU|PCP|ortho\w*|neurolog\w*|nephrolog\w*|urolog\w*|GI\b|gastro\w*|OB|psychiatr\w*|poison control|radiolog\w*|pharmacist|case manag\w*|social work\w*)|\b(?:psychiatry|GI|surgery|cardiology|neurology|urology|ortho\w*|neurosurgery|toxicology|poison control)\b[^.\n]{0,15}\b(?:consulted|was consulted|called|paged|who will|accepted|recommends?)\b/gi;
+const EXT=/\b(?:reviewed|review of|per)\b[^\n]{0,40}?\b(?:outside (?:records|notes)|prior (?:records|notes|imaging)|discharge summary|Care Everywhere|EMS run sheet|transfer paperwork|facility paperwork|MAR|records from)\b/gi;
+/* own interpretation, tied to a named test in the same clause */
+const OWN=/\b(?:independently (?:interpreted|reviewed)|interpreted by me|my (?:independent )?(?:interpretation|read)|per my (?:read|interpretation)|by me(?: shows| showed| demonstrates)|I (?:personally )?(?:reviewed|interpreted|viewed|looked at) the|own read)\b|\bby me:/i;
+const NOT_OWN=/\bper radiology\b|\bradiology (?:read|report)\b|\bofficial read\b/i;
+const CC_TRIG=/\b(?:septic shock|shock|hypotensi\w*|norepinephrine|vasopressor|pressors?|intubat\w*|BiPAP|NIPPV|non-?invasive ventilation|transfus\w*|massive transfusion|cardiac arrest|ROSC|STEMI|status epilepticus|respiratory failure|tPA|alteplase|tenecteplase|resuscitat\w*)\b/i;
+const CC_TIME=/\bcritical care time\b[^.\n]{0,20}\d+|\b\d+\s*min(?:utes)?\s+(?:of\s+)?critical care\b/i;
+
 function dataLevel(n1,c2,c3,tests,ext,hist){const cats=(n1>=3)+(c2?1:0)+(c3?1:0);if(cats>=2)return 4;if(cats>=1)return 3;if(tests+ext>=2||hist)return 2;return 1}
 const mid=(a,b,c)=>[a,b,c].sort((x,y)=>y-x)[1];
+
 function analyzeMDM(t){
- /* problems */
- const hp=[...firstHits(t,HIGH_WORDS,4),...firstHits(t,HIGH_ABBR,3)];
- const mp=firstHits(t,MOD_WORDS,4),lp=firstHits(t,LOW_WORDS,3);
- const P={lvl:hp.length?4:mp.length?3:lp.length?2:1,ev:(hp.length?hp:mp.length?mp:lp).slice(0,4),why:hp.length?'Condition that poses a threat to life or bodily function was evaluated':mp.length?'Undiagnosed new problem, systemic illness, complicated injury or exacerbation':lp.length?'Acute uncomplicated or stable problem':'No problem keywords found'};
- /* data */
- const tests=[];for(const [rx,label,kind] of TESTS){const m=t.match(rx);if(m&&!tests.some(x=>x.label===label))tests.push({label,kind,ev:snip(t,m.index,m[0].length)})}
- const ext=firstHits(t,/\b(?:per|reviewed|review of)\b[^\n]{0,40}?\b(?:note|records?|discharge summary|Care Everywhere|outside records|EMS run sheet|transfer paperwork|MAR)\b/gi,3);
- const histM=t.match(/\bindependent historian\b|\b(?:per|according to|history (?:obtained |provided )?(?:from|by)|collateral from)\b[^.\n]{0,24}\b(?:daughter|son|wife|husband|mother|father|family|caregiver|staff|EMS|paramedics|facility|nurse)\b|\b(?:daughter|son|wife|husband|mother|father|family|caregiver|staff|EMS)\b[^.\n]{0,45}\b(?:reports?|states?|says|notes?|describes?)\b/i);
- const histExplicit=/independent historian|history (?:obtained|provided) (?:in part )?(?:from|by)/i.test(t);
+ const cl=clauses(t);
+ /* ---- problems ---- */
+ const highAff=uniq(affirmed(t,cl,HIGH).filter(x=>!DDX_CUE.test(x.clause)&&!/^\s*(?:MDM:\s*)?(?:Ddx|Differential)/i.test(x.clause)),x=>x.term.toLowerCase());
+ const highDdx=uniq(affirmed(t,cl,HIGH,{keepNeg:true}).filter(x=>DDX_CUE.test(x.clause)),x=>x.term.toLowerCase());
+ const modA=uniq(affirmed(t,cl,MOD),x=>x.term.toLowerCase()),lowA=uniq(affirmed(t,cl,LOW),x=>x.term.toLowerCase());
+ const anyTest=TESTS.some(([rx])=>affirmed(t,cl,rx).length);
+ const febrileYoung=/\b(?:febrile|fever|temp(?:erature)? 3[89])/i.test(t)&&/\b(?:\d+-day-old|neonate|newborn|(?:[1-2]?\d) days? old)\b/i.test(t);
+ let P;
+ if(highAff.length||febrileYoung)P={lvl:4,ev:highAff.slice(0,4),why:'Condition that poses a threat to life or bodily function was evaluated or treated'};
+ else if(highDdx.length&&anyTest)P={lvl:4,ev:highDdx.slice(0,4),why:'Life threat in the differential with a workup documented. Some auditors score this Moderate; the note must show you were actually evaluating it.',soft:true};
+ else if(modA.length&&!(lowA.length&&modA.every(x=>SYMPTOM.test(x.term))))P={lvl:3,ev:modA.slice(0,4),why:'Undiagnosed new problem, systemic illness, complicated injury or exacerbation'};
+ else if(lowA.length)P={lvl:2,ev:lowA.slice(0,3),why:'Acute uncomplicated or stable problem'};
+ else P={lvl:1,ev:[],why:'No problem keywords found'};
+ /* ---- data ---- */
+ const tests=[];
+ for(const [rx,label,kind] of TESTS){const a=affirmed(t,cl,rx);if(a.length&&!tests.some(x=>x.label===label))tests.push({label,kind,ev:a[0].ev,clauses:a.map(x=>x.clause)})}
+ const ext=uniq(affirmed(t,cl,EXT),x=>x.term.toLowerCase()).slice(0,3);
+ const histExplicit=HIST_EXPLICIT.test(t);
+ const histImplicit=!histExplicit&&CANT_GIVE.test(t)&&FAMILY_REPORT.test(t);
+ const histM=histExplicit?t.match(HIST_EXPLICIT):histImplicit?t.match(FAMILY_REPORT):null;
  const interp=[];
- const ekgI=t.match(/\bE[KC]G\b[^.\n]{0,50}\b(?:sinus|NSR|atrial fibrillation|afib|rate (?:of )?\d+|ST[- ](?:elevation|depression|changes)|QTc|axis|bundle branch|no acute ischemi\w*|interpreted)/i);if(ekgI)interp.push({label:'EKG',ev:snip(t,ekgI.index,ekgI[0].length)});
- const imgI=t.match(/\b(?:my (?:independent )?(?:interpretation|read)|independently (?:interpreted|reviewed)|I (?:personally )?(?:reviewed|interpreted|viewed) the (?:images|films?|study|CT|x-?ray|ultrasound))\b/i);if(imgI)interp.push({label:'Imaging',ev:snip(t,imgI.index,imgI[0].length)});
- const disc=firstHits(t,/\b(?:discussed (?:the case )?with|spoke (?:with|to)|consulted|paged|curbsided|d\/w)\b[^.\n]{0,40}\b(?:Dr\.?|MD\b|DO\b|neurosurg\w*|cardiolog\w*|surg\w*|hospitalist|PCP|ortho\w*|neurolog\w*|nephrolog\w*|urolog\w*|OB|poison control|radiolog\w*|consult\w*|pharmacist|intensivist)/gi,3);
- const n1=tests.length+ext.length+(histM?1:0);
- const D={lvl:dataLevel(n1,interp.length,disc.length,tests.length,ext.length,!!histM),tests,ext,hist:histM?snip(t,histM.index,histM[0].length):null,interp,disc,n1};
- /* risk */
- const rh=firstHits(t,RISK_HIGH,3),rm=firstHits(t,RISK_MOD,3),rl=firstHits(t,RISK_LOW,2);
- const R={lvl:rh.length?4:rm.length?3:rl.length?2:1,ev:(rh.length?rh:rm.length?rm:rl).slice(0,3),why:rh.length?'Decision about hospitalization, escalation, emergency surgery or parenteral controlled substances':rm.length?'Prescription drug management or social determinants limiting care':rl.length?'OTC medicines or minor treatment':'No management risk found'};
- const discharged=/\bdischarg\w*|\bsent home\b|\bhome with\b|back to (?:facility|SNF|nursing)/i.test(t);
- const level=mid(P.lvl,D.lvl,R.lvl);
- /* suggestions, only for work that may already have happened */
- const S=[];let p2=P.lvl,d2=D.lvl,r2=R.lvl;
- const readable=tests.filter(x=>(x.kind==='img'||x.kind==='ekg')&&!interp.some(i=>i.label===(x.kind==='ekg'?'EKG':'Imaging')));
- if(readable.length&&D.lvl<4){
-  const nd=dataLevel(n1,1,disc.length,tests.length,ext.length,!!histM);
-  const lines=readable.slice(0,2).map(x=>x.kind==='ekg'?'EKG independently interpreted by me: ___ rhythm, rate ___, intervals ___, no acute ST elevation or depression.':'I independently reviewed the '+x.label+' images: ___ (e.g., no acute hemorrhage, fracture or malalignment). Final radiology read concordant.');
-  S.push({title:'Add your own read of the '+readable.slice(0,2).map(x=>x.label).join(' and '),elem:'Data',from:LV.d[D.lvl],to:LV.d[nd],why:'Your interpretation often sits in the workup tab or results comments and never reaches the note. Category 2 credit needs it written out, separate from the radiology report.',text:lines.join('\n')});
-  d2=nd;
+ for(const x of tests.filter(x=>x.kind!=='lab')){
+  const own=x.clauses.find(c=>OWN.test(c)&&!NOT_OWN.test(c))||
+   (x.kind==='ekg'&&x.clauses.find(c=>/\b(?:sinus|NSR|atrial fibrillation|afib|rate \d+|ST[- ](?:elevation|depression|changes)|QTc|axis|bundle branch)\b/i.test(c)&&!NOT_OWN.test(c)));
+  if(own)interp.push({label:x.label,kind:x.kind,ev:snip(own,0,own.length),pocus:x.label==='Ultrasound'});
  }
- if(R.lvl<4&&discharged){S.push({title:'Document the admission decision you weighed',elem:'Risk',from:LV.r[R.lvl],to:LV.r[4],why:'A decision regarding hospitalization counts as high risk even when the patient goes home, if you actually considered it.',text:'Considered observation admission given ___ (e.g., age, anticoagulation, fall risk). Decided on discharge because ___ (e.g., normal imaging, at baseline, safe disposition with supervision), with return precautions reviewed.'});r2=4}
- if(!disc.length&&d2<4){const nd=dataLevel(n1,d2>D.lvl?1:interp.length,1,tests.length,ext.length,!!histM);S.push({title:'Note any discussion with another clinician',elem:'Data',from:LV.d[d2],to:LV.d[nd],why:'Talking through management with a PCP, consultant or facility clinician is its own data category.',text:'Discussed management with ___ (PCP / facility clinician / consultant), who ___.'});d2=nd}
- if(histM&&!histExplicit)S.push({title:'Name the independent historian and why',elem:'Data',from:'',to:'',why:'Already counted here, but auditors look for the reason the history came from someone else.',text:'History obtained in part from ___ (independent historian) because the patient ___ (e.g., has dementia, cannot give a reliable history).'});
- if(!histM&&/dementia|altered|confus\w*|nonverbal|intoxicat\w*|AMS\b|infant|toddler/i.test(t))S.push({title:'Credit the independent historian',elem:'Data',from:'',to:'',why:'The patient likely could not give the full history, and that assessment counts in Category 1.',text:'History obtained from ___ (independent historian) because the patient ___.'});
- if(!ext.length)S.push({title:'Mention outside records you reviewed',elem:'Data',from:'',to:'',why:'Each unique outside source (EMS run sheet, facility paperwork, Care Everywhere notes) counts in Category 1.',text:'Reviewed ___ (EMS run sheet / facility transfer paperwork / outside notes): ___.'});
- if(P.lvl<4)S.push({title:'Name the dangerous diagnoses you considered',elem:'Problems',from:LV.p[P.lvl],to:LV.p[4],why:'Workups for possible life threats can support high complexity when the note says what you were ruling out.',text:'Differential considered included ___, ___, which were evaluated with ___.'}),p2=4;
- if(R.lvl===4&&/\bICU\b|critical|shock|intubat\w*|pressors?|resuscitat\w*/i.test(t))S.push({title:'Record critical care time if it applies',elem:'Separate code',from:'',to:'99291',why:'Time spent on critical care (30 minutes or more, excluding separately billed procedures) is coded on top of or instead of the E/M level.',text:'Critical care time: ___ minutes, excluding separately billable procedures, spent on ___.'});
- const pot=mid(p2,d2,r2);
- return {P,D,R,level,code:CODE[level],name:MDMNAME[level],S,pot,potCode:CODE[pot],potName:MDMNAME[pot]};
+ const disc=uniq(affirmed(t,cl,DISC,{keepNeg:false}),x=>x.term.toLowerCase()).slice(0,3);
+ const n1=tests.length+ext.length+(histM?1:0);
+ const D={lvl:dataLevel(n1,interp.length,disc.length,tests.length,ext.length,!!histM),tests:tests.map(({clauses,...r})=>r),ext,hist:histM?snip(t,histM.index,histM[0].length):null,interp,disc,n1};
+ /* ---- risk ---- */
+ const hosp=uniq(affirmed(t,cl,HOSP),x=>x.term.toLowerCase());
+ const pcs=uniq(affirmed(t,cl,PARENTERAL_CS),x=>x.term.toLowerCase());
+ const hro=uniq(affirmed(t,cl,HIGH_RISK_OTHER),x=>x.term.toLowerCase());
+ const weighed=HOSP_WEIGHED.test(t);
+ const rxA=uniq(affirmed(t,cl,RX).filter(x=>RX_ACT.test(x.clause)),x=>x.term.toLowerCase());
+ const otcRx=OTC_RX.test(t),sd=affirmed(t,cl,SDOH),otc=affirmed(t,cl,OTC);
+ const discharged=DISCH.test(t);
+ let R;
+ const hi=[...hosp,...pcs,...hro];
+ if(hi.length||weighed)R={lvl:4,ev:hi.slice(0,3),why:'Decision regarding hospitalization or escalation, parenteral controlled substances, or drug therapy needing intensive monitoring'};
+ else if(rxA.length||otcRx||sd.length)R={lvl:3,ev:[...rxA,...sd].slice(0,3),why:'Prescription drug management or social determinants limiting care'};
+ else if(otc.length||anyTest||discharged)R={lvl:2,ev:otc.slice(0,2),why:'OTC medicines, minor treatment, or diagnostic workup with a disposition'};
+ else R={lvl:1,ev:[],why:'No management risk found'};
+ const level=mid(P.lvl,D.lvl,R.lvl);
+ /* ---- questions: only when the underlying work appears to exist; never pre-filled ---- */
+ const S=[],caveats=[];
+ const unread=tests.filter(x=>x.kind!=='lab'&&!interp.some(i=>i.label===x.label));
+ if(unread.length&&D.lvl<4){
+  const names=unread.slice(0,2).map(x=>x.label).join(' and ');
+  S.push({key:'own_read',title:'Did you look at the '+names+' yourself?',elem:'Data',
+   why:'If you personally viewed the tracing or images, write your own read in the MDM. A radiology report alone does not count, and never document a read you did not do.',
+   text:unread.slice(0,2).map(x=>x.kind==='ekg'?'ECG, my read: [rhythm], [rate], [intervals], [ST/T findings].':x.label+', my read: [your findings].').join('\n')});
+ }
+ if(discharged&&!weighed&&R.lvl<4){
+  const age=+((t.match(/\b(\d{2,3})\s*(?:yo|y\.o\.|y\/o|year[- ]old|F\b|M\b)/i)||[])[1]||0);
+  const anticoag=/\b(apixaban|rivaroxaban|dabigatran|edoxaban|warfarin|enoxaparin)\b/i.test(t);
+  const heart=+((t.match(/HEART score\s*(?:of\s*)?(\d+)/i)||[])[1]||0);
+  if(age>=65||anticoag||heart>=4||P.soft)S.push({key:'admit_decision',title:'Did you weigh observation or admission?',elem:'Risk',
+   why:'A decision about hospitalization counts as high risk even when the patient goes home, but only if you really weighed it. If you did, say what you considered and why you chose discharge, in your own words.',text:''});
+ }
+ if(!histM&&CANT_GIVE.test(t))S.push({key:'historian',title:'Did someone else give part of the history?',elem:'Data',
+  why:'If the patient could not give a reliable history and you relied on family, EMS or facility staff, name the source and the reason.',text:''});
+ const ccDoc=CC_TIME.test(t),ccTrig=t.match(CC_TRIG);
+ if(ccTrig&&!ccDoc)S.push({key:'critical_care',title:'Did you provide 30+ minutes of critical care?',elem:'Separate code',
+  why:'This note shows '+ccTrig[0]+'. If you spent at least 30 minutes on critical care (excluding separately billed procedures), document the time; 99291 may apply.',text:''});
+ if(ccDoc)caveats.push('Critical care time is documented. If the patient was critical on arrival, 99291 is usually billed alone; an E/M level plus 99291 on the same day requires that the E/M visit came before the patient became critical (modifier 25). Check with your coder.');
+ if(interp.some(i=>i.pocus))caveats.push('Your own ultrasound read counts toward Data only if you are not billing the ultrasound separately.');
+ if(/\bLP\b|lumbar puncture|intubat\w*|laceration repair|central line|reduction/i.test(t))caveats.push('Procedures in this note may be billed separately from the E/M level.');
+ return {P,D,R,level,code:CODE[level],name:MDMNAME[level],S,caveats};
 }
 
 
@@ -436,19 +534,17 @@ function mdm(){
  const t=isOn()?text:src.value;if(!t.trim()){$('mdm').innerHTML='<p class="empty">Paste a note first.</p>';return}
  $('mdmHint').hidden=true;
  const a=analyzeMDM(t),D=a.D;
- const pmap={Problems:'p',Data:'d',Risk:'r'};let pp=a.P.lvl,pd=a.D.lvl,pr=a.R.lvl;
- a.S.forEach(s=>{const k=pmap[s.elem];if(!k||!s.to)return;const v=LV[k].indexOf(s.to);if(k==='p')pp=Math.max(pp,v);if(k==='d')pd=Math.max(pd,v);if(k==='r')pr=Math.max(pr,v)});
+ const pp=a.P.lvl,pd=a.D.lvl,pr=a.R.lvl;
  const li=(b,x)=>`<li><strong>${esc(b)}</strong> ${esc(x)}</li>`;
  const dItems=[li('Category 1 ('+D.n1+(D.n1>=3?', met':', needs 3')+'):',[D.tests.length+' unique tests'+(D.tests.length?' ('+D.tests.map(x=>x.label).join(', ')+')':''),D.ext.length?D.ext.length+' outside note':'',D.hist?'independent historian':''].filter(Boolean).join(', ')),li('Category 2:',D.interp.length?'independent read of '+D.interp.map(x=>x.label).join(', '):'no independent interpretation documented'),li('Category 3:',D.disc.length?'discussion: '+D.disc.map(x=>x.term).join('; '):'no discussion with another clinician documented')].join('');
  const ev=e=>e.length?e.map(x=>li(x.term+':',x.ev)).join(''):'<li>Nothing found</li>';
  const el=(n,lv,names,p,why,items)=>`<div class="el"><h3>${n}<span>${names[lv]}</span></h3>${meter(lv,p)}<ul><li>${esc(why)}</li>${items}</ul></div>`;
- const up=a.pot>a.level,nUp=a.S.filter(s=>s.from&&s.to).length;
- $('mdm').innerHTML=`<div class="mgrid"><div><div class="lvl"><b>${a.code}</b><span>${a.name} MDM as written</span><small>Level is the middle of the three elements below. Striped bars show what the additions on the right could support.</small></div>${el('Problems',a.P.lvl,LV.p,pp,a.P.why,ev(a.P.ev))}${el('Data',D.lvl,LV.d,pd,'Moderate needs 1 category, extensive needs 2.',dItems)}${el('Risk',a.R.lvl,LV.r,pr,a.R.why,ev(a.R.ev))}</div><div class="sug">${up?`<div class="pot"><b>${a.potCode}</b><span>is supportable if ${nUp>1?'these additions are':'this addition is'} true and added to the note</span></div>`:`<p class="empty">No change below would move the level. These still make the note easier to defend.</p>`}${a.S.map((s,i)=>`<div class="sc"><h4>${esc(s.title)}${s.to?`<small>${esc(s.elem)}${s.from?': '+esc(s.from)+' to ':' '}${esc(s.to)}</small>`:''}</h4><p>${esc(s.why)}</p><pre id="s${i}">${esc(s.text)}</pre><button data-c="s${i}">Copy text</button></div>`).join('')||'<p class="empty">Nothing missing found.</p>'}</div></div>`;
+ $('mdm').innerHTML=`<div class="mgrid"><div><div class="lvl"><b>${a.code}</b><span>${a.name} MDM as written (estimate)</span><small>Level is the middle of the three elements below. Your coder decides the final level.</small></div>${el('Problems',a.P.lvl,LV.p,pp,a.P.why,ev(a.P.ev))}${el('Data',D.lvl,LV.d,pd,'Moderate needs 1 category, extensive needs 2.',dItems)}${el('Risk',a.R.lvl,LV.r,pr,a.R.why,ev(a.R.ev))}</div><div class="sug"><p class="empty">Questions to ask yourself. Document only work you actually did.</p>${a.S.map((s,i)=>`<div class="sc"><h4>${esc(s.title)}</h4><p>${esc(s.why)}</p>${s.text?`<pre id="s${i}">${esc(s.text)}</pre><button data-c="s${i}">Copy format</button>`:''}</div>`).join('')||'<p class="empty">No documentation questions for this note.</p>'}${(a.caveats||[]).map(c=>`<div class="sc"><p>${esc(c)}</p></div>`).join('')}</div></div>`;
 }
 src.addEventListener('paste',()=>setTimeout(scrub,0));
 view.addEventListener('click',e=>{const t=e.target.closest('.hit');if(t)toggle(+t.dataset.i)});
 $('review').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(!b)return;const ids=b.dataset.i.split(',').map(Number),v=!hits[ids[0]].kept;ids.forEach(i=>hits[i].kept=v);render();summary();drawReview();leak()});
-$('mdm').addEventListener('click',async e=>{const b=e.target.closest('button[data-c]');if(!b)return;const ok=await copyText($(b.dataset.c).textContent);b.textContent=ok?'Copied':'Copy blocked';setTimeout(()=>b.textContent='Copy text',1500)});
+$('mdm').addEventListener('click',async e=>{const b=e.target.closest('button[data-c]');if(!b)return;const ok=await copyText($(b.dataset.c).textContent);b.textContent=ok?'Copied':'Copy blocked';setTimeout(()=>b.textContent='Copy format',1500)});
 $('addF').addEventListener('submit',e=>{e.preventDefault();const w=$('addW').value.trim();if(!w)return;extra.push(w);$('addW').value='';scrub()});
 $('go').onclick=scrub;$('edit').onclick=toEdit;$('clear').onclick=()=>reset('');$('mdmBtn').onclick=mdm;
 $('vH').onclick=()=>setMode('h');$('vR').onclick=()=>setMode('r');
